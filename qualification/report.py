@@ -43,8 +43,8 @@ def speed(root):
                                              max(r["prefill_tps"] for r in stock))
             if "volta" in arms:
                 identical = all(a["round"]==b["round"] and a["request_sha256"]==b["request_sha256"]
-                                and a["endpoint"]==b["endpoint"] for a,b in zip(stock,arms["volta"],strict=True))
-                summary["same_donor_request_and_depth"]=identical
+                                and a["tokens_sha256"]==b["tokens_sha256"] and a["endpoint"]==b["endpoint"] for a,b in zip(stock,arms["volta"],strict=True))
+                summary["same_donor_request_and_tokens"]=identical
                 summary["ratio_to_volta_mean"] = metrics["patched"]["prefill_tps"]["mean"]/metrics["volta"]["prefill_tps"]["mean"]
             result[f"{model}-{depth}"] = summary
     return result

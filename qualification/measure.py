@@ -206,6 +206,11 @@ def measure_speed(model,arm,binary,round_,root,profile=False):
             finally:
                 if profile:
                     sp.run(["nsys","stop","--session="+session],check=True,timeout=180)
+            if donor:
+                fingerprints=json.loads((HERE/"donor-27b-tokens.json").read_text())
+                proof=next(f for f in fingerprints if f["depth"]==depth and f["block"]==(round_-1)%2+1)
+                if proof["length"]!=row["prompt_tokens"]: raise ValueError("Donor token depth changed")
+                row["tokens_sha256"]=proof["sha256"]
             row.update(arm=arm,model=model,round=round_,depth=depth,endpoint=endpoint,
                        table=str(TABLE) if model=="35b" else None,table_residency="ram" if model=="35b" else None)
             save(folder/f"{depth}.json",row)

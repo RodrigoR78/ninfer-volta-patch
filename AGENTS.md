@@ -77,6 +77,17 @@ arm. Request logs supply prefill and decode time, the SSE reader timestamps
 first output, and a 100 ms sampler records peak GPU memory. The default three
 rounds produce per-arm ranges and sample standard deviations. The speed gate
 compares the slowest patched run with the fastest stock run at each depth.
+The dense donor token digests in `qualification/donor-27b-tokens.json` come
+from its own request parser and host frontend. Regenerate them using the donor
+build used to package the serving binary and its loader bundle.
+
+```bash
+python3 qualification/donor_tokens.py \
+  /models/ninfer-all/bench-runs/ninfer-volta-20261208/build \
+  /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4 \
+  /models/engine/drcain1-ninfer-volta/artifacts/qwen3_8_27b_nvfp4.volta.ninfer
+```
+
 For a matched donor comparison report the candidate/donor mean ratio and
 check it against 0.90. Record unmatched inputs explicitly.
 
