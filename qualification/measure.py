@@ -48,7 +48,7 @@ def bench_args(model, arm, folder, cache):
     weights = WEIGHTS[model] if not donor else VOLTA/"artifacts/qwen3_8_27b_nvfp4.volta.ninfer"
     args = [str(weights),"--model-id","bench","--host","127.0.0.1","--port",str(PORT),
             "--max-context",str(LIMIT),"--max-concurrency","1","--prefill-chunk",str(CHUNK),
-            "--spec","none","--kv-dtype","int8" if model == "27b" else "fp8",
+            "--spec","none","--cuda-graph","--kv-dtype","int8" if model == "27b" else "fp8",
             "--request-log-jsonl",str(folder/"requests.jsonl")]
     if donor:
         return args + ["--linear-state-dtype","fp32","--no-prefix-reuse","--host-cache-capacity","0B",
