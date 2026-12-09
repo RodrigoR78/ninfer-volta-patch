@@ -56,7 +56,8 @@ def bench_args(model, arm, folder, cache):
     shutil.copyfile(HERE/"pg500.json",folder/"profile.json")
     args += ["--device-profile-path",str(folder/"profile.json"),"--kv-capacity",str(LIMIT)]
     if model == "35b":
-        args += ["--ngram-table",str(TABLE),"--ngram-residency","ram"]
+        args += ["--ngram-table",str(TABLE),"--ngram-residency","ram",
+                 "--kv-resident","8192" if cache else "all"]
     if not cache:
         return args + ["--no-prefix-reuse","--host-cache-mib","0"]
     args += ["--log-stats-interval-ms","500","--host-cache-mib","auto","--host-cache-reserve-mib","4096"]
@@ -65,8 +66,6 @@ def bench_args(model, arm, folder, cache):
         args += ["--use-alt-prefix-caching","--device-snapshot-slots","1"]
         for flag in ("--kv-capacity","--max-context"):
             args[args.index(flag)+1] = "12288"
-    else:
-        args += ["--kv-resident","8192"]
     return args
 
 
@@ -238,7 +237,7 @@ def quality(model,arm,binary,root):
     corpus.write_text(content[:65000])
     args=[str(binary),str(WEIGHTS[model]),"--text",str(corpus),"--context","8192","--disjoint",
           "--kv-dtype","int8" if model=="27b" else "fp8","--output",str(folder/"report")]
-    if model=="35b": args+=["--ngram-table",str(TABLE),"--ngram-residency","ram"]
+    if model=="35b": args+=["--ngram-table",str(TABLE),"--ngram-residency","ram","--kv-resident","all"]
     save(folder/"argv.json",args)
     with (folder/"console.log").open("w") as log:
         sp.run(args,stdout=log,stderr=sp.STDOUT,check=True,
