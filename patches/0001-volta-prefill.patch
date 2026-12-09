@@ -1,4 +1,4 @@
-From b2ae2ded8a9d29cdd099f4e700209ee73d234b58 Mon Sep 17 00:00:00 2001
+From 951afd906c709e4fcf01ca7cfe28f36348f777a1 Mon Sep 17 00:00:00 2001
 From: "sbedard18@gmail.com" <sbedard18@gmail.com>
 Date: Wed, 9 Dec 2026 14:21:01 +0000
 Subject: [PATCH] Port Volta prefill kernels to paged attention and two-stage
@@ -21,10 +21,11 @@ See third_party/volta/NOTICE for prior source attributions.
  src/ops/sparse_attention/sparse_attention.cu  |  10 +
  src/ops/sparse_attention/volta.cu             | 191 ++++++
  src/ops/sparse_attention/volta.h              |  13 +
+ src/ops/wrapper/gdn_input_proj.cpp            |  30 +
  tests/ops/test_sparse_attention.cpp           |   2 +
  third_party/volta/LICENSE.llama               |  21 +
  third_party/volta/NOTICE                      |  13 +
- 15 files changed, 1433 insertions(+), 2 deletions(-)
+ 16 files changed, 1463 insertions(+), 2 deletions(-)
  create mode 100644 src/ops/linear_attention/gated_delta_net/two_stage/volta.cu
  create mode 100644 src/ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh
  create mode 100644 src/ops/sparse_attention/volta.cu
@@ -1585,6 +1586,82 @@ index 0000000000000000000000000000000000000000..32a49c185190300023d61356cf96d88d
 +                                const std::int32_t* table, float scale, int tokens,
 +                                __nv_bfloat16* out, cudaStream_t stream);
 +} // namespace ninfer::ops::detail
+diff --git a/src/ops/wrapper/gdn_input_proj.cpp b/src/ops/wrapper/gdn_input_proj.cpp
+index f0f559c72d7bb4c4558eba1a657d8b53583cd662..03d7fd7bc33de38bf8294c9515861a831935b4c2 100644
+--- a/src/ops/wrapper/gdn_input_proj.cpp
++++ b/src/ops/wrapper/gdn_input_proj.cpp
+@@ -9,6 +9,7 @@
+ #include "ninfer/ops/linear.h"
+ #include "ops/linear/gguf/gguf_linear.h"
+ #include "ops/linear/part_projection.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "ops/linear/sm70/sm70_dequantize.h"
+ #include "ops/linear/sm70/sm70_gemm.h"
+ #include "ops/linear/sm70/sm70_integer.h"
+@@ -361,6 +362,14 @@ bool sm70_takes(const Tensor& x, const Weight& first, const Weight* second) {
+            (second == nullptr || detail::sm70::covers(*second, x.ne[1]));
+ }
+ 
++// This FP8 parent is the dense 27B GDN input. Keep both of its output planes in
++// their original layout and run wide A16 products with the prepared Volta GEMM.
++bool volta_fp8_prefill(LinearPolicy policy, std::int32_t columns) {
++    return columns >= 128 && without_integer(policy) == LinearPolicy::A16Only &&
++           current_device_volta() && detail::current_device_compute_capability(0) == 70 &&
++           detail::sm70::takes(columns);
++}
++
+ // The Q8 parent's projection for the conv forms: the A16 routes, or sm_70's wide route.
+ void project_single(const Tensor& x, const Weight& weight, Tensor& qkv, Tensor& z,
+                     LinearPolicy policy, WorkspaceArena& workspace, cudaStream_t stream);
+@@ -446,6 +455,10 @@ void dispatch_single_parent(const Tensor& x, const Weight& weight, Tensor& qkv,
+         if (weight.n != kRows || weight.k != kHidden) {
+             throw std::invalid_argument("fp8 gdn_input_proj: unsupported weight shape");
+         }
++        if (workspace && volta_fp8_prefill(policy, cols)) {
++            sm70_project_gdn(x, weight, nullptr, qkv, z, policy, *workspace, stream);
++            return;
++        }
+         detail::fp8_gdn_input_dispatch(x, weight, qkv, z, policy, workspace, stream);
+         return;
+     }
+@@ -633,6 +646,16 @@ void dispatch_single_parent_snapshot(const Tensor& x, const Weight& weight,
+                                                     &value,
+                                                     &z};
+         require_parent_nonoverlap(weight, tensors, workspace, "fp8 gdn_input_proj_conv_snapshot");
++        if (geometry.batch == 1 && volta_fp8_prefill(policy, geometry.width)) {
++            compose_batched_snapshot(x, conv_weight, conv_states, valid_columns,
++                                     initial_state_slots, snapshot_base_slots, query, key, value, z,
++                                     kQueryRows, kKeyRows, kValueRows, geometry, workspace, stream,
++                                     [&](const Tensor& input, Tensor& projected, Tensor& z_flat) {
++                                         sm70_project_gdn(input, weight, nullptr, projected, z_flat,
++                                                          policy, workspace, stream);
++                                     });
++            return;
++        }
+         detail::fp8_gdn_snapshot_dispatch(x, weight, conv_weight, conv_states, valid_columns,
+                                           initial_state_slots, snapshot_base_slots, query, key,
+                                           value, z, policy, workspace, stream);
+@@ -1055,6 +1078,9 @@ std::size_t single_parent_route_bytes(QType parent_qtype, std::int32_t parent_ro
+             input_rows != detail::Fp8N16384K5120::kInputRows) {
+             throw std::invalid_argument("gdn_input_proj workspace: unsupported FP8 profile");
+         }
++        if (volta_fp8_prefill(policy, max_tokens)) {
++            return detail::sm70::workspace_bytes(parent_rows, input_rows, max_tokens);
++        }
+         return detail::fp8_gdn_input_workspace_capacity_bytes(policy, min_tokens, max_tokens);
+     }
+     if (parent_qtype == QType::Q8_G32_FP16 && parent_rows == 12288 && input_rows == 2048) {
+@@ -1150,6 +1176,10 @@ std::size_t gdn_input_proj_conv_snapshot_workspace_capacity_bytes(
+     if (parent_qtype == QType::FP8_E4M3FN_ROW_BF16 &&
+         parent_rows == detail::Fp8N16384K5120::kOutputRows &&
+         input_rows == detail::Fp8N16384K5120::kInputRows) {
++        if (batch_size == 1 && volta_fp8_prefill(policy, max_width)) {
++            return composed_snapshot_capacity(10240, max_width,
++                detail::sm70::workspace_bytes(parent_rows, input_rows, max_width));
++        }
+         return detail::fp8_gdn_snapshot_workspace_capacity_bytes(policy, batch_size, min_width,
+                                                                  max_width);
+     }
 diff --git a/tests/ops/test_sparse_attention.cpp b/tests/ops/test_sparse_attention.cpp
 index 9b95235fa1404e91fcb7467f4b1a99d6dd3494a3..5fffd79004df6e66b46cc7c854312a391afac6d4 100644
 --- a/tests/ops/test_sparse_attention.cpp
