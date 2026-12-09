@@ -1,0 +1,1723 @@
+{
+  "27b": {
+    "argv": [
+      "/models/ninfer-volta-patch/.work/patched-v4/apps/ninfer-serve",
+      "/models/ninfer/qwen3_8_27b_nvfp4.v3.ninfer",
+      "--model-id",
+      "bench",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18179",
+      "--max-context",
+      "12288",
+      "--max-concurrency",
+      "1",
+      "--prefill-chunk",
+      "2048",
+      "--spec",
+      "none",
+      "--cuda-graph",
+      "--kv-dtype",
+      "int8",
+      "--request-log-jsonl",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/cache/27b/requests.jsonl",
+      "--device-profile-path",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/cache/27b/profile.json",
+      "--kv-capacity",
+      "12288",
+      "--log-stats-interval-ms",
+      "500",
+      "--host-cache-mib",
+      "auto",
+      "--host-cache-reserve-mib",
+      "4096",
+      "--use-alt-prefix-caching",
+      "--device-snapshot-slots",
+      "1"
+    ],
+    "checks": {
+      "cold": true,
+      "exact": true,
+      "branch": true,
+      "restored": true,
+      "host": true,
+      "evicted": true,
+      "transferred": true
+    },
+    "capacity_bytes": 58935410688,
+    "occupied_bytes": 1771241472,
+    "host_restore_bytes": 430778368,
+    "evictions": 325,
+    "requests": {
+      "cold": {
+        "request_sha256": "6e7d9f3614c013e6e5738e940b24e0c44af7c9ed3f182078d123f0a117153d09",
+        "tokens_sha256": null,
+        "prompt_tokens": 8192,
+        "cached": 0,
+        "computed": 8192,
+        "output": 4,
+        "prefill_tps": 841.2936356736417,
+        "ttft_s": 9.828586805000668,
+        "engine_ttft_s": 9.823488527999999,
+        "decode_tps": 5.980772915538759,
+        "wall_s": 10.332531573978486,
+        "peak_vram_mib": 20828,
+        "path": "root",
+        "text": "The reconstruction of the",
+        "generated_ids": null
+      },
+      "exact": {
+        "request_sha256": "6e7d9f3614c013e6e5738e940b24e0c44af7c9ed3f182078d123f0a117153d09",
+        "tokens_sha256": null,
+        "prompt_tokens": 8192,
+        "cached": 8183,
+        "computed": 9,
+        "output": 4,
+        "prefill_tps": 35.725331362967516,
+        "ttft_s": 0.2586763779981993,
+        "engine_ttft_s": 0.256125594,
+        "decode_tps": 6.8672651274577,
+        "wall_s": 0.6958489620010369,
+        "peak_vram_mib": 20830,
+        "path": "shared_stable_prefix",
+        "text": "The reconstruction of the",
+        "generated_ids": null
+      },
+      "branch": {
+        "request_sha256": "3f38c5d502c6799e60ae22f1a3038d0ccf17e2dc8763321654048c7bf8c5e0c0",
+        "tokens_sha256": null,
+        "prompt_tokens": 8220,
+        "cached": 8183,
+        "computed": 37,
+        "output": 4,
+        "prefill_tps": 77.18688436288642,
+        "ttft_s": 0.4854666310129687,
+        "engine_ttft_s": 0.482940455,
+        "decode_tps": 6.577480200880191,
+        "wall_s": 0.9421741870173719,
+        "peak_vram_mib": 20830,
+        "path": "shared_stable_prefix",
+        "text": "You asked me to",
+        "generated_ids": null
+      },
+      "pressure": {
+        "request_sha256": "c5cbf92c154bb627805ab35c899f45643c721793ddc4e295da15f191fec92834",
+        "tokens_sha256": null,
+        "prompt_tokens": 8190,
+        "cached": 0,
+        "computed": 8190,
+        "output": 4,
+        "prefill_tps": 839.6890154460198,
+        "ttft_s": 9.771733715984738,
+        "engine_ttft_s": 9.767100661,
+        "decode_tps": 6.721951039298327,
+        "wall_s": 10.219686329975957,
+        "peak_vram_mib": 20830,
+        "path": "root",
+        "text": "Based on the text",
+        "generated_ids": null
+      },
+      "pressure2": {
+        "request_sha256": "77648a934df1bceeacecd2e2f88178fc8ef33eb80a54574463ee1a60bc032c43",
+        "tokens_sha256": null,
+        "prompt_tokens": 8190,
+        "cached": 0,
+        "computed": 8190,
+        "output": 4,
+        "prefill_tps": 838.2328467116307,
+        "ttft_s": 9.781328447978012,
+        "engine_ttft_s": 9.779030932000001,
+        "decode_tps": 6.70664848574742,
+        "wall_s": 10.229657842981396,
+        "peak_vram_mib": 20830,
+        "path": "root",
+        "text": "The reconstruction of the",
+        "generated_ids": null
+      },
+      "restore": {
+        "request_sha256": "3f38c5d502c6799e60ae22f1a3038d0ccf17e2dc8763321654048c7bf8c5e0c0",
+        "tokens_sha256": null,
+        "prompt_tokens": 8220,
+        "cached": 8183,
+        "computed": 37,
+        "output": 4,
+        "prefill_tps": 72.90400550684542,
+        "ttft_s": 0.5140118530252948,
+        "engine_ttft_s": 0.510015145,
+        "decode_tps": 6.798927887939635,
+        "wall_s": 0.955906599003356,
+        "peak_vram_mib": 20830,
+        "path": "shared_stable_prefix",
+        "text": "You asked me to",
+        "generated_ids": null
+      }
+    },
+    "stats": {
+      "cold": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "hybrid": {
+          "blocks_duplicate": 0,
+          "blocks_inserted": 128,
+          "blocks_reattached": 0,
+          "device_blocks": 128,
+          "endpoints_created": 0,
+          "evictable_blocks": 0,
+          "evicted_blocks": 0,
+          "host_block_restores": 0,
+          "host_block_writes": 128,
+          "host_capacity_bytes": 58935410688,
+          "host_dead_reclaims": 0,
+          "host_image_restores": 0,
+          "host_image_writes": 2,
+          "host_restore_bytes": 0,
+          "host_snapshot_evictions": 0,
+          "host_used_bytes": 590413824,
+          "host_write_bytes": 586895360,
+          "reused_tokens": 0,
+          "snapshot_hits": 0,
+          "snapshots": 2,
+          "taps_created": 2,
+          "taps_skipped": 0,
+          "tree_blocks": 128,
+          "unbacked_node_losses": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 0,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 129,
+          "device_state_slots": 1,
+          "host_kv_bytes": 590413824,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 0,
+          "root": 2,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "exact": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "hybrid": {
+          "blocks_duplicate": 1,
+          "blocks_inserted": 128,
+          "blocks_reattached": 0,
+          "device_blocks": 128,
+          "endpoints_created": 0,
+          "evictable_blocks": 128,
+          "evicted_blocks": 0,
+          "host_block_restores": 0,
+          "host_block_writes": 128,
+          "host_capacity_bytes": 58935410688,
+          "host_dead_reclaims": 0,
+          "host_image_restores": 0,
+          "host_image_writes": 2,
+          "host_restore_bytes": 0,
+          "host_snapshot_evictions": 0,
+          "host_used_bytes": 590413824,
+          "host_write_bytes": 586895360,
+          "reused_tokens": 8183,
+          "snapshot_hits": 1,
+          "snapshots": 2,
+          "taps_created": 2,
+          "taps_skipped": 0,
+          "tree_blocks": 128,
+          "unbacked_node_losses": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 8183
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 0,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 129,
+          "device_state_slots": 1,
+          "host_kv_bytes": 590413824,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 8183,
+          "root": 2,
+          "shared_stable_prefix": 1
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "branch": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "hybrid": {
+          "blocks_duplicate": 2,
+          "blocks_inserted": 128,
+          "blocks_reattached": 0,
+          "device_blocks": 128,
+          "endpoints_created": 0,
+          "evictable_blocks": 128,
+          "evicted_blocks": 0,
+          "host_block_restores": 0,
+          "host_block_writes": 128,
+          "host_capacity_bytes": 58935410688,
+          "host_dead_reclaims": 0,
+          "host_image_restores": 0,
+          "host_image_writes": 2,
+          "host_restore_bytes": 0,
+          "host_snapshot_evictions": 0,
+          "host_used_bytes": 590413824,
+          "host_write_bytes": 586895360,
+          "reused_tokens": 16366,
+          "snapshot_hits": 2,
+          "snapshots": 2,
+          "taps_created": 2,
+          "taps_skipped": 0,
+          "tree_blocks": 128,
+          "unbacked_node_losses": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 8183
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 0,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 129,
+          "device_state_slots": 1,
+          "host_kv_bytes": 590413824,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 16366,
+          "root": 2,
+          "shared_stable_prefix": 2
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "pressure": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "hybrid": {
+          "blocks_duplicate": 2,
+          "blocks_inserted": 256,
+          "blocks_reattached": 0,
+          "device_blocks": 189,
+          "endpoints_created": 0,
+          "evictable_blocks": 62,
+          "evicted_blocks": 67,
+          "host_block_restores": 0,
+          "host_block_writes": 256,
+          "host_capacity_bytes": 58935410688,
+          "host_dead_reclaims": 0,
+          "host_image_restores": 0,
+          "host_image_writes": 4,
+          "host_restore_bytes": 0,
+          "host_snapshot_evictions": 0,
+          "host_used_bytes": 1180827648,
+          "host_write_bytes": 1173790720,
+          "reused_tokens": 16366,
+          "snapshot_hits": 2,
+          "snapshots": 4,
+          "taps_created": 4,
+          "taps_skipped": 0,
+          "tree_blocks": 256,
+          "unbacked_node_losses": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 0,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 191,
+          "device_state_slots": 1,
+          "host_kv_bytes": 1180827648,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 16366,
+          "root": 3,
+          "shared_stable_prefix": 2
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "pressure2": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "hybrid": {
+          "blocks_duplicate": 2,
+          "blocks_inserted": 384,
+          "blocks_reattached": 0,
+          "device_blocks": 189,
+          "endpoints_created": 0,
+          "evictable_blocks": 62,
+          "evicted_blocks": 196,
+          "host_block_restores": 0,
+          "host_block_writes": 384,
+          "host_capacity_bytes": 58935410688,
+          "host_dead_reclaims": 0,
+          "host_image_restores": 0,
+          "host_image_writes": 6,
+          "host_restore_bytes": 0,
+          "host_snapshot_evictions": 0,
+          "host_used_bytes": 1771241472,
+          "host_write_bytes": 1760686080,
+          "reused_tokens": 16366,
+          "snapshot_hits": 2,
+          "snapshots": 6,
+          "taps_created": 6,
+          "taps_skipped": 0,
+          "tree_blocks": 384,
+          "unbacked_node_losses": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 0,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 191,
+          "device_state_slots": 1,
+          "host_kv_bytes": 1771241472,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 16366,
+          "root": 4,
+          "shared_stable_prefix": 2
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "restore": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "hybrid": {
+          "blocks_duplicate": 2,
+          "blocks_inserted": 384,
+          "blocks_reattached": 1,
+          "device_blocks": 189,
+          "endpoints_created": 0,
+          "evictable_blocks": 190,
+          "evicted_blocks": 325,
+          "host_block_restores": 127,
+          "host_block_writes": 384,
+          "host_capacity_bytes": 58935410688,
+          "host_dead_reclaims": 0,
+          "host_image_restores": 1,
+          "host_image_writes": 6,
+          "host_restore_bytes": 430778368,
+          "host_snapshot_evictions": 0,
+          "host_used_bytes": 1771241472,
+          "host_write_bytes": 1760686080,
+          "reused_tokens": 24549,
+          "snapshot_hits": 3,
+          "snapshots": 6,
+          "taps_created": 6,
+          "taps_skipped": 0,
+          "tree_blocks": 384,
+          "unbacked_node_losses": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 8183
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 0,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 191,
+          "device_state_slots": 1,
+          "host_kv_bytes": 1771241472,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 24549,
+          "root": 4,
+          "shared_stable_prefix": 3
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      }
+    }
+  },
+  "35b": {
+    "argv": [
+      "/models/ninfer-volta-patch/.work/patched-v4/apps/ninfer-serve",
+      "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-NVFP4-Abliterated-ninfer-v3.ninfer",
+      "--model-id",
+      "bench",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18179",
+      "--max-context",
+      "40960",
+      "--max-concurrency",
+      "1",
+      "--prefill-chunk",
+      "2048",
+      "--spec",
+      "none",
+      "--cuda-graph",
+      "--kv-dtype",
+      "fp8",
+      "--request-log-jsonl",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/cache/35b/requests.jsonl",
+      "--device-profile-path",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/cache/35b/profile.json",
+      "--kv-capacity",
+      "40960",
+      "--ngram-table",
+      "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+      "--ngram-residency",
+      "ram",
+      "--kv-resident",
+      "8192",
+      "--log-stats-interval-ms",
+      "500",
+      "--host-cache-mib",
+      "auto",
+      "--host-cache-reserve-mib",
+      "4096"
+    ],
+    "checks": {
+      "cold": true,
+      "exact": true,
+      "branch": true,
+      "restored": true,
+      "host": true,
+      "evicted": true,
+      "transferred": true
+    },
+    "capacity_bytes": 47001370624,
+    "occupied_bytes": 1056964608,
+    "host_restore_bytes": 160422912,
+    "evictions": 1,
+    "requests": {
+      "cold": {
+        "request_sha256": "6e7d9f3614c013e6e5738e940b24e0c44af7c9ed3f182078d123f0a117153d09",
+        "tokens_sha256": null,
+        "prompt_tokens": 8203,
+        "cached": 0,
+        "computed": 8203,
+        "output": 4,
+        "prefill_tps": 3073.875319411872,
+        "ttft_s": 2.7067739390186034,
+        "engine_ttft_s": 2.704917236,
+        "decode_tps": 65.01736819792899,
+        "wall_s": 2.753057070018258,
+        "peak_vram_mib": 24598,
+        "path": "root",
+        "text": "# The Rebuilding",
+        "generated_ids": null
+      },
+      "exact": {
+        "request_sha256": "6e7d9f3614c013e6e5738e940b24e0c44af7c9ed3f182078d123f0a117153d09",
+        "tokens_sha256": null,
+        "prompt_tokens": 8203,
+        "cached": 8196,
+        "computed": 7,
+        "output": 4,
+        "prefill_tps": 221.7772876992558,
+        "ttft_s": 0.06459128600545228,
+        "engine_ttft_s": 0.063089843,
+        "decode_tps": 71.4382632196149,
+        "wall_s": 0.10671292501501739,
+        "peak_vram_mib": 24598,
+        "path": "private_turn_closure",
+        "text": "# The Rebuilding",
+        "generated_ids": null
+      },
+      "branch": {
+        "request_sha256": "3f38c5d502c6799e60ae22f1a3038d0ccf17e2dc8763321654048c7bf8c5e0c0",
+        "tokens_sha256": null,
+        "prompt_tokens": 8229,
+        "cached": 8196,
+        "computed": 33,
+        "output": 4,
+        "prefill_tps": 141.76296961700808,
+        "ttft_s": 0.23522357101319358,
+        "engine_ttft_s": 0.234197318,
+        "decode_tps": 70.25475991805766,
+        "wall_s": 0.2780849780247081,
+        "peak_vram_mib": 24598,
+        "path": "private_turn_closure",
+        "text": "The user asked me",
+        "generated_ids": null
+      },
+      "pressure": {
+        "request_sha256": "c5cbf92c154bb627805ab35c899f45643c721793ddc4e295da15f191fec92834",
+        "tokens_sha256": null,
+        "prompt_tokens": 8201,
+        "cached": 0,
+        "computed": 8201,
+        "output": 4,
+        "prefill_tps": 3076.315945067328,
+        "ttft_s": 2.6836757389828563,
+        "engine_ttft_s": 2.682583139,
+        "decode_tps": 64.09897428607684,
+        "wall_s": 2.7306264619983267,
+        "peak_vram_mib": 24598,
+        "path": "root",
+        "text": "I'm not sure",
+        "generated_ids": null
+      },
+      "pressure2": {
+        "request_sha256": "77648a934df1bceeacecd2e2f88178fc8ef33eb80a54574463ee1a60bc032c43",
+        "tokens_sha256": null,
+        "prompt_tokens": 8201,
+        "cached": 0,
+        "computed": 8201,
+        "output": 4,
+        "prefill_tps": 3069.006173453175,
+        "ttft_s": 2.6920799340005033,
+        "engine_ttft_s": 2.691025335,
+        "decode_tps": 65.44022951197294,
+        "wall_s": 2.7380464330199175,
+        "peak_vram_mib": 24598,
+        "path": "root",
+        "text": "---\n\n# Re",
+        "generated_ids": null
+      },
+      "restore": {
+        "request_sha256": "3f38c5d502c6799e60ae22f1a3038d0ccf17e2dc8763321654048c7bf8c5e0c0",
+        "tokens_sha256": null,
+        "prompt_tokens": 8229,
+        "cached": 8222,
+        "computed": 7,
+        "output": 4,
+        "prefill_tps": 225.36979400202762,
+        "ttft_s": 0.1009208940085955,
+        "engine_ttft_s": 0.099033359,
+        "decode_tps": 66.61289229914331,
+        "wall_s": 0.14609703700989485,
+        "peak_vram_mib": 24600,
+        "path": "private_turn_closure",
+        "text": "The user asked me",
+        "generated_ids": null
+      }
+    },
+    "stats": {
+      "cold": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 8206,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 0,
+          "device_state_slots": 0,
+          "host_kv_bytes": 159383552,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 0,
+          "root": 0,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 153787392,
+            "count": 1,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "exact": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 8206,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 0,
+          "device_state_slots": 0,
+          "host_kv_bytes": 251658240,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 8196,
+          "root": 0,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 238692352,
+            "count": 2,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "branch": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 8232,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 0,
+          "device_state_slots": 0,
+          "host_kv_bytes": 251658240,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 16392,
+          "root": 0,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 238692352,
+            "count": 2,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "pressure": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 8204,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 0,
+          "device_state_slots": 0,
+          "host_kv_bytes": 562036736,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 16392,
+          "root": 0,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 528791552,
+            "count": 5,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "pressure2": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 8204,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 0,
+          "device_state_slots": 0,
+          "host_kv_bytes": 889192448,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 16392,
+          "root": 0,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 835596288,
+            "count": 8,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          }
+        }
+      },
+      "restore": {
+        "actual_transfer_seconds": 0.0,
+        "backend_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "captures": {
+          "aborted": 0,
+          "completed": 0,
+          "skipped": 0
+        },
+        "last_selection": {
+          "frontier_tokens": 0
+        },
+        "main_kv_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 0,
+            "pages": 0,
+            "seconds": 0.0
+          }
+        },
+        "occupancy": {
+          "device_backend_kv_lease_pages": 0,
+          "device_backend_kv_pages": 0,
+          "device_kv_tokens": 8232,
+          "device_main_kv_lease_pages": 0,
+          "device_main_kv_pages": 0,
+          "device_state_slots": 0,
+          "host_kv_bytes": 1056964608,
+          "host_state_slots": 0,
+          "shared_active_references": 0
+        },
+        "pressure": {
+          "checkpoints_dropped": 0,
+          "historical_fork_hits": 0,
+          "maximal_fallback_selections": 0,
+          "partial_tail_cow_pages": 0,
+          "private_owners_degraded": 0,
+          "private_owners_demoted": 0,
+          "private_owners_evicted": 0,
+          "search_budget_exhaustions": 0,
+          "searches": 0,
+          "shared_owners_degraded": 0,
+          "shared_owners_evicted": 0,
+          "spill_pages": 0
+        },
+        "salvage": {
+          "published": 0
+        },
+        "selections": {
+          "private_endpoint": 0,
+          "private_long_anchor": 0,
+          "private_response_replay": 0,
+          "private_turn_closure": 0,
+          "reused_prompt_tokens": 24614,
+          "root": 0,
+          "shared_stable_prefix": 0
+        },
+        "state_operations": {
+          "forks": 0,
+          "moves": 0,
+          "restores": 0
+        },
+        "state_transfers": {
+          "d2d": {
+            "bytes": 0,
+            "count": 0,
+            "seconds": 0.0
+          },
+          "d2h": {
+            "bytes": 988613632,
+            "count": 10,
+            "seconds": 0.0
+          },
+          "h2d": {
+            "bytes": 160422912,
+            "count": 1,
+            "seconds": 0.0
+          }
+        }
+      }
+    }
+  }
+}
