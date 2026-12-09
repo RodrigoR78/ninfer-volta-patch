@@ -61,8 +61,8 @@
   "families": [
     {
       "family": "projections and weight preparation",
-      "seconds": 1.264529298,
-      "pct": 34.3520718790363
+      "seconds": 1.366885108,
+      "pct": 37.132659207394894
     },
     {
       "family": "routed experts",
@@ -75,14 +75,19 @@
       "pct": 18.555286585321255
     },
     {
-      "family": "other",
-      "seconds": 0.537849644,
-      "pct": 14.611167696963939
-    },
-    {
       "family": "Gated Delta Net and its projections",
       "seconds": 0.482266975,
       "pct": 13.101214670381962
+    },
+    {
+      "family": "other",
+      "seconds": 0.219039774,
+      "pct": 5.950411803598929
+    },
+    {
+      "family": "hyper-connection preparation and epilogues",
+      "seconds": 0.21645406,
+      "pct": 5.880168565006421
     },
     {
       "family": "n-gram table",

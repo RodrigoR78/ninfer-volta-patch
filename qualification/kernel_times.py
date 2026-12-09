@@ -8,6 +8,8 @@ from pathlib import Path
 
 def family(name):
     n = name.lower()
+    if any(s in n for s in ("hc_prepare_volta", "hc_finish_volta", "hc_down_", "hc_mix_", "hc_norm_", "hc_low_")):
+        return "hyper-connection preparation and epilogues"
     if any(s in n for s in ("moe_", "moe::", "expert_", "mmq_x", "grouped_gate", "grouped_down")):
         return "routed experts"
     if any(s in n for s in ("gated_delta_net", "gdn_", "delta_net")):
@@ -16,7 +18,8 @@ def family(name):
         return "sparse attention"
     if any(s in n for s in ("volta_prefill::prefill", "prompt_kernel", "causal_attention")):
         return "dense attention"
-    if any(s in n for s in ("cutlass", "gemm", "gemv", "linear::", "linear_", "dequant", "volta_h")):
+    if any(s in n for s in ("cutlass", "gemm", "gemv", "linear::", "linear_", "dequant", "volta_h",
+                            "detail::sm70::", "nvfp4_kernel", "fp8_row_kernel")):
         return "projections and weight preparation"
     if "ngram" in n: return "n-gram table"
     return "other"

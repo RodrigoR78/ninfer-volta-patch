@@ -55,13 +55,8 @@
   "families": [
     {
       "family": "projections and weight preparation",
-      "seconds": 21.723936659,
-      "pct": 85.30625717553609
-    },
-    {
-      "family": "other",
-      "seconds": 1.533481503,
-      "pct": 6.0217247694215725
+      "seconds": 23.124522045,
+      "pct": 90.80612117393873
     },
     {
       "family": "Gated Delta Net and its projections",
@@ -72,6 +67,11 @@
       "family": "dense attention",
       "seconds": 0.816669429,
       "pct": 3.2069239305579496
+    },
+    {
+      "family": "other",
+      "seconds": 0.132896117,
+      "pct": 0.5218607710189298
     }
   ],
   "top": [

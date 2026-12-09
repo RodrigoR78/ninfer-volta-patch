@@ -17,9 +17,9 @@ def summarize(values):
                 sample_sd=statistics.stdev(values) if len(values)>1 else None)
 
 
-def speed(root):
+def speed(root, models=("27b","35b")):
     result = {}
-    for model in ("27b", "35b"):
+    for model in models:
         for depth in (8192, 32768):
             rows = [load(p) for p in sorted(root.glob(f"{model}-*-*/{depth}.json"))]
             arms = {arm: sorted((r for r in rows if r["arm"]==arm), key=lambda r:r["round"])
@@ -52,9 +52,9 @@ def speed(root):
     return result
 
 
-def scores(root):
+def scores(root, models=("27b","35b")):
     result = {}
-    for model in ("27b","35b"):
+    for model in models:
         paths=[root/f"{model}-quality-{arm}" for arm in ("stock","patched")]
         reports = [load(next(path.rglob("report.json"))) for path in paths]
         if reports[0]["overall"]["scored_tokens"]!=reports[1]["overall"]["scored_tokens"]:
@@ -68,5 +68,6 @@ if __name__=="__main__":
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument("mode",choices=("speed","quality"))
     parser.add_argument("directory",type=Path,help="directory containing the arm subdirectories")
+    parser.add_argument("--models",nargs="+",choices=("27b","35b"),default=("27b","35b"))
     args=parser.parse_args()
-    print(json.dumps((speed if args.mode=="speed" else scores)(args.directory),indent=2,allow_nan=False))
+    print(json.dumps((speed if args.mode=="speed" else scores)(args.directory,args.models),indent=2,allow_nan=False))

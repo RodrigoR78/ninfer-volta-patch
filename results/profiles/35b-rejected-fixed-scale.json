@@ -1,0 +1,172 @@
+{
+  "request": {
+    "request_sha256": "7da0e80d3cc511a398ca122a2805c5790adbfd74e5197ddf4f36276096833f91",
+    "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+    "prompt_tokens": 8192,
+    "cached": 0,
+    "computed": 8192,
+    "output": 1,
+    "prefill_tps": 842.4258289611015,
+    "ttft_s": 9.726849973987555,
+    "engine_ttft_s": 9.724844035,
+    "decode_tps": 0.0,
+    "wall_s": 9.727085129008628,
+    "peak_vram_mib": 24846,
+    "path": "root",
+    "text": "##",
+    "generated_ids": null,
+    "arm": "patched",
+    "model": "35b",
+    "round": 1,
+    "depth": 8192,
+    "endpoint": "/v1/completions",
+    "table": "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+    "table_residency": "ram"
+  },
+  "argv": [
+    "/models/ninfer-volta-patch/.work/patched-v3/apps/ninfer-serve",
+    "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-NVFP4-Abliterated-ninfer-v3.ninfer",
+    "--model-id",
+    "bench",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "18179",
+    "--max-context",
+    "40960",
+    "--max-concurrency",
+    "1",
+    "--prefill-chunk",
+    "2048",
+    "--spec",
+    "none",
+    "--cuda-graph",
+    "--kv-dtype",
+    "fp8",
+    "--request-log-jsonl",
+    "/models/ninfer-volta-patch/.work/runs/dense-v2/profile/35b-patched-1/requests.jsonl",
+    "--device-profile-path",
+    "/models/ninfer-volta-patch/.work/runs/dense-v2/profile/35b-patched-1/profile.json",
+    "--kv-capacity",
+    "40960",
+    "--ngram-table",
+    "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+    "--ngram-residency",
+    "ram",
+    "--kv-resident",
+    "all",
+    "--no-prefix-reuse"
+  ],
+  "cuda_kernel_seconds": 9.700789856,
+  "families": [
+    {
+      "family": "hyper-connection preparation and epilogues",
+      "seconds": 7.624020494,
+      "pct": 78.59174981802636
+    },
+    {
+      "family": "projections and weight preparation",
+      "seconds": 0.70098327,
+      "pct": 7.226043243957474
+    },
+    {
+      "family": "routed experts",
+      "seconds": 0.657919531,
+      "pct": 6.7821233195055
+    },
+    {
+      "family": "sparse attention",
+      "seconds": 0.401570081,
+      "pct": 4.139560664244534
+    },
+    {
+      "family": "other",
+      "seconds": 0.20695982,
+      "pct": 2.133432669629412
+    },
+    {
+      "family": "Gated Delta Net and its projections",
+      "seconds": 0.109110902,
+      "pct": 1.1247630720761796
+    },
+    {
+      "family": "n-gram table",
+      "seconds": 0.000225758,
+      "pct": 0.002327212560535648
+    }
+  ],
+  "top": [
+    {
+      "kernel": "ninfer::ops::<unnamed>::hc_finish_volta(const __nv_bfloat16 *, const __nv_bfloat16 *, float *, const int *, const int *, int, int)",
+      "seconds": 7.366480301,
+      "pct": 75.93691246124443,
+      "launches": 640
+    },
+    {
+      "kernel": "void cutlass::Kernel<cutlass::gemm::kernel::Gemm<cutlass::gemm::threadblock::MmaPipelined<cutlass::gemm::GemmShape<(int)128, (int)256, (int)32>, cutlass::transform::threadblock::PredicatedTileIterator<cutlass::MatrixShape<(int)128, (int)32>, cutlass::half_t, cutlass::layout::RowMajor, (int)1, cutlass::transform::PitchLinearWarpRakedThreadMap<cutlass::PitchLinearShape<(int)32, (int)128>, (int)256, cutlass::PitchLinearShape<(int)4, (int)8>, (int)8>, (int)8, (bool)0, cutlass::layout::NoPermute>, cutlass::transform::threadblock::RegularTileIterator<cutlass::MatrixShape<(int)128, (int)32>, cutlass::half_t, cutlass::layout::RowMajorVoltaTensorOpMultiplicandCrosswise<(int)16, (int)32>, (int)0, cutlass::transform::PitchLinearWarpRakedThreadMap<cutlass::PitchLinearShape<(int)32, (int)128>, (int)256, cutlass::PitchLinearShape<(int)4, (int)8>, (int)8>, (int)16>, cutlass::transform::threadblock::PredicatedTileIterator<cutlass::MatrixShape<(int)32, (int)256>, cutlass::half_t, cutlass::layout::ColumnMajor, (int)0, cutlass::transform::PitchLinearWarpRakedThreadMap<cutlass::PitchLinearShape<(int)32, (int)256>, (int)256, cutlass::PitchLinearShape<(int)4, (int)8>, (int)8>, (int)8, (bool)0, cutlass::layout::NoPermute>, cutlass::transform::threadblock::RegularTileIterator<cutlass::MatrixShape<(int)32, (int)256>, cutlass::half_t, cutlass::layout::ColumnMajorVoltaTensorOpMultiplicandCrosswise<(int)16, (int)32>, (int)1, cutlass::transform::PitchLinearWarpRakedThreadMap<cutlass::PitchLinearShape<(int)32, (int)256>, (int)256, cutlass::PitchLinearShape<(int)4, (int)8>, (int)8>, (int)16>, float, cutlass::layout::RowMajor, cutlass::gemm::threadblock::MmaPolicy<cutlass::gemm::warp::MmaVoltaTensorOp<cutlass::gemm::GemmShape<(int)64, (int)64, (int)32>, cutlass::half_t, cutlass::layout::RowMajorVoltaTensorOpMultiplicandCrosswise<(int)16, (int)32>, cutlass::half_t, cutlass::layout::ColumnMajorVoltaTensorOpMultiplicandCrosswise<(int)16, (int)32>, float, cutlass::layout::RowMajor, cutlass::gemm::warp::MmaTensorOpPolicy<cutlass::arch::Mma<cutlass::gemm::GemmShape<(int)16, (int)16, (int)4>, (int)32, cutlass::half_t, cutlass::layout::RowMajor, cutlass::half_t, cutlass::layout::ColumnMajor, float, cutlass::layout::RowMajor, cutlass::arch::OpMultiplyAdd>, cutlass::MatrixShape<(int)1, (int)1>>, bool>, cutlass::MatrixShape<(int)0, (int)0>, cutlass::MatrixShape<(int)0, (int)0>, (int)1>, cutlass::NumericArrayConverter<cutlass::half_t, cutlass::half_t, (int)16, (cutlass::FloatRoundStyle)2, cutlass::transform::thread::UnaryTransform::Identity>, cutlass::NumericArrayConverter<cutlass::half_t, cutlass::half_t, (int)32, (cutlass::FloatRoundStyle)2, cutlass::transform::thread::UnaryTransform::Identity>, bool>, cutlass::epilogue::threadblock::Epilogue<cutlass::gemm::GemmShape<(int)128, (int)256, (int)32>, cutlass::gemm::warp::MmaVoltaTensorOp<cutlass::gemm::GemmShape<(int)64, (int)64, (int)32>, cutlass::half_t, cutlass::layout::RowMajorVoltaTensorOpMultiplicandCrosswise<(int)16, (int)32>, cutlass::half_t, cutlass::layout::ColumnMajorVoltaTensorOpMultiplicandCrosswise<(int)16, (int)32>, float, cutlass::layout::RowMajor, cutlass::gemm::warp::MmaTensorOpPolicy<cutlass::arch::Mma<cutlass::gemm::GemmShape<(int)16, (int)16, (int)4>, (int)32, cutlass::half_t, cutlass::layout::RowMajor, cutlass::half_t, cutlass::layout::ColumnMajor, float, cutlass::layout::RowMajor, cutlass::arch::OpMultiplyAdd>, cutlass::MatrixShape<(int)1, (int)1>>, bool>, (int)1, cutlass::epilogue::threadblock::PredicatedTileIterator<cutlass::epilogue::threadblock::OutputTileOptimalThreadMap<cutlass::epilogue::threadblock::OutputTileShape<(int)256, (int)4, (int)4, (int)2, (int)1>, cutlass::epilogue::threadblock::OutputTileShape<(int)1, (int)2, (int)2, (int)1, (int)4>, (int)256, (int)4, (int)32>, float, (bool)0, cutlass::layout::NoPermute, (bool)0>, cutlass::epilogue::warp::FragmentIteratorVoltaTensorOp<cutlass::gemm::GemmShape<(int)64, (int)64, (int)32>, cutlass::gemm::GemmShape<(int)32, (int)32, (int)4>, float, cutlass::layout::RowMajor>, cutlass::epilogue::warp::TileIteratorVoltaTensorOp<cutlass::gemm::GemmShape<(int)64, (int)64, (int)32>, cutlass::gemm::GemmShape<(int)32, (int)32, (int)4>, float, cutlass::layout::RowMajor>, cutlass::epilogue::threadblock::SharedLoadIterator<cutlass::epilogue::threadblock::OutputTileOptimalThreadMap<cutlass::epilogue::threadblock::OutputTileShape<(int)256, (int)4, (int)4, (int)2, (int)1>, cutlass::epilogue::threadblock::OutputTileShape<(int)1, (int)2, (int)2, (int)1, (int)4>, (int)256, (int)4, (int)32>::CompactedThreadMap, float, (int)8>, cutlass::epilogue::thread::LinearCombination<float, (int)4, float, float, (cutlass::epilogue::thread::ScaleType::Kind)0, (cutlass::FloatRoundStyle)2, float>, cutlass::MatrixShape<(int)0, (int)2>, (int)1, (int)1>, cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<(int)8>, (bool)0>>(T1::Params)",
+      "seconds": 0.543140165,
+      "pct": 5.598927232343502,
+      "launches": 1488
+    },
+    {
+      "kernel": "void ninfer::ops::gguf::detail::sm70::moe_matrix_kernel<(ggml_type)40, (int)64>(const void *const *, long, int, int, int, const __half *, const float *, const int *, const int *, const int *, const int *, float *)",
+      "seconds": 0.489359859,
+      "pct": 5.044536231215521,
+      "launches": 120
+    },
+    {
+      "kernel": "ninfer::ops::detail::<unnamed>::sparse_volta_q16(const __nv_bfloat16 *, const int *, const int *, const int *, const unsigned char *, const unsigned char *, const __half *, const __half *, const int *, float, __nv_bfloat16 *)",
+      "seconds": 0.401570081,
+      "pct": 4.139560664244534,
+      "launches": 40
+    },
+    {
+      "kernel": "void ninfer::ops::gguf::detail::sm70::moe_matrix_kernel<(ggml_type)8, (int)64>(const void *const *, long, int, int, int, const __half *, const float *, const int *, const int *, const int *, const int *, float *)",
+      "seconds": 0.132307402,
+      "pct": 1.3638827761861787,
+      "launches": 120
+    },
+    {
+      "kernel": "ninfer::ops::detail::gated_delta_net::two_stage::<unnamed>::volta_chunk_recurrence_kernel(ninfer::ops::detail::gated_delta_net::two_stage::Arguments, const ninfer::ops::detail::gated_delta_net::two_stage::QkChunk *, const ninfer::ops::detail::gated_delta_net::two_stage::ControlChunk *)",
+      "seconds": 0.087029744,
+      "pct": 0.8971408028818556,
+      "launches": 120
+    },
+    {
+      "kernel": "ninfer::ops::<unnamed>::accumulate_fixed_kernel(const float *, const float *, const int *, int, int, long, unsigned long long *, const float *)",
+      "seconds": 0.080368472,
+      "pct": 0.8284734871386951,
+      "launches": 80
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::hc_down_kernel<ninfer::ops::<unnamed>::Geometry<(int)2048, (int)256>>(const float *, const __nv_bfloat16 *, const __nv_bfloat16 *, int, int, float *, float *)",
+      "seconds": 0.073295563,
+      "pct": 0.7555628365113612,
+      "launches": 320
+    },
+    {
+      "kernel": "void ninfer::ops::detail::sm70::epilogue_kernel<ninfer::ops::detail::sm70::DestinationEpilogue>(const float *, const __half *, ninfer::ops::detail::sm70::Saturation, int, int, int, T1)",
+      "seconds": 0.058634117,
+      "pct": 0.6044262154976424,
+      "launches": 848
+    },
+    {
+      "kernel": "void magma_sgemmEx_kernel<float, __nv_bfloat16, float, (bool)1, (bool)0, (int)6, (int)4, (int)6, (int)3, (int)4>(int, int, int, Tensor, int, Tensor, int, Tensor, int, Tensor, int, int, int, const T1 *, const T1 *, T1, T1, int, cublasLtEpilogue_t, int, const void *, long)",
+      "seconds": 0.057933526,
+      "pct": 0.597204215945032,
+      "launches": 160
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::hc_mix_kernel<ninfer::ops::<unnamed>::Geometry<(int)2048, (int)256>>(const float *, const float *, __nv_bfloat16 *, long)",
+      "seconds": 0.053169553,
+      "pct": 0.5480950911137848,
+      "launches": 320
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::hc_norm_kernel<ninfer::ops::<unnamed>::Geometry<(int)2048, (int)256>, (bool)1, __nv_bfloat16>(float *, const T3 *, const float *, ninfer::ops::DirectWeight, float, bool, float *, __nv_bfloat16 *)",
+      "seconds": 0.047581606,
+      "pct": 0.4904920806069258,
+      "launches": 160
+    }
+  ]
+}
