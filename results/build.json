@@ -1,0 +1,23 @@
+{
+  "upstream_release": "2026-12-09.1",
+  "upstream": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
+  "donor": "ccad49ba1236aeff0fc82e5d806bde1aa9250775",
+  "patch_sha256": "af8b4a8acd7dff97bae14931223968c59172fcdfc5069412d1efdc1bb15e5d0a",
+  "implementation_tree": "0b16638e6fa80dbce7162c23e5099bdb2040b24f",
+  "verification_tree": "0b16638e6fa80dbce7162c23e5099bdb2040b24f",
+  "verification_parent": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
+  "gcc": "13.4.0",
+  "cuda": [
+    "Cuda compilation tools, release 12.9, V12.9.41",
+    "Build cuda_12.9.r12.9/compiler.35813241_0"
+  ],
+  "cmake": "cmake version 4.2.3",
+  "ninja": "1.13.2",
+  "sm": 70,
+  "hardware": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 580.196.07, 32768 MiB, 150.00 W",
+  "build_type": "Release",
+  "cutlass": "NVIDIA CUTLASS v4.4.2 (da5e086dab31d63815acafdac9a9c5893b1c69e2)",
+  "patch_application": "git am from a clean clone of upstream",
+  "baseline_server": "/models/ninfer-volta-patch/.work/baseline/apps/ninfer-serve",
+  "verified_server": "/models/ninfer-volta-patch/.work/build-stock/apps/ninfer-serve"
+}
