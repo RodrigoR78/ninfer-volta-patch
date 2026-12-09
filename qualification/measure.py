@@ -279,7 +279,7 @@ def main():
                    default=["stock","patched","volta"],help="arms to run for profiling, scoring or speed")
     args=p.parse_args()
     root=Path(os.environ["EVIDENCE"]).resolve()/args.mode
-    root.mkdir()
+    root.mkdir(exist_ok=True)
     bins={"stock":args.stock.resolve(),"patched":args.patched.resolve()}
     if args.mode=="tests":
         failed = []
