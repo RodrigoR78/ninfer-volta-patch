@@ -85,6 +85,12 @@ def main():
             signal.signal(sig, signal.SIG_IGN)
         try:
             stop_child(child)
+            # Nsight controls the server from its own session. End an interrupted trace
+            # even when its launcher has exited and the worker's finally block did not run.
+            for marker in evidence.rglob("nsys-session.json"):
+                session = json.loads(marker.read_text())
+                if re.fullmatch(r"VoltaPrefill[0-9]+",session):
+                    sp.run(["nsys","shutdown","--session="+session,"--kill=sigterm"],timeout=60)
         finally:
             sp.run([*compose, "start", "llama-swap"], check=True, timeout=90)
             deadline = time.monotonic() + 240

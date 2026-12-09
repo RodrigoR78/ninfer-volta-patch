@@ -92,6 +92,8 @@ def server(binary, args, folder, profile=False):
     save(folder/"argv.json",argv)
     profile_args = ["nsys","launch","--session-new="+session,"--trace=cuda",
                     "--cuda-event-trace=false","--wait=all"] if profile else []
+    marker = folder/"nsys-session.json"
+    if profile: save(marker,session)
     with (folder/"console.log").open("w") as log:
         proc = sp.Popen(profile_args+argv,stdout=log,stderr=sp.STDOUT)
         try:
@@ -108,8 +110,9 @@ def server(binary, args, folder, profile=False):
             yield session
         finally:
             if profile:
-                sp.run(["nsys","shutdown","--session="+session,"--kill=sigterm"],
-                       stdout=log,stderr=log,timeout=60)
+                stopped=sp.run(["nsys","shutdown","--session="+session,"--kill=sigterm"],
+                               stdout=log,stderr=log,timeout=60)
+                if stopped.returncode==0: marker.unlink(missing_ok=True)
             if proc.poll() is None:
                 proc.terminate()
             try:
