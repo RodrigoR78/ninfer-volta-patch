@@ -71,7 +71,7 @@ python3 qualification/report.py quality .work/runs/quality/quality
 ```
 
 Both speed arms use the bundled prompt fixture, private copies of the same
-device profile, chunk 2048, one active sequence, CUDA Graphs, no speculation and cold
+device profile, chunk 2048 (`NINFER_PREFILL_ALIGN=0`), one active sequence, CUDA Graphs, no speculation and cold
 prefixes. The 35B table is RAM-resident and its speed and scoring runs keep all sparse KV positions on device. Each round switches the starting
 arm. Request logs supply prefill and decode time, the SSE reader timestamps
 first output, and a 100 ms sampler records peak GPU memory. The default three

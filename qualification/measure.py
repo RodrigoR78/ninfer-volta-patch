@@ -89,12 +89,17 @@ def server(binary, args, folder, profile=False):
     session = "VoltaPrefill"+str(os.getpid())
     argv = [str(binary),*args]
     save(folder/"argv.json",argv)
+    env = os.environ.copy()
+    if "--no-prefix-reuse" in args:
+        # The dense INT8 planner otherwise adjusts the requested 2048 by up to 256.
+        env["NINFER_PREFILL_ALIGN"]="0"
+        save(folder/"environment.json",{"NINFER_PREFILL_ALIGN":"0"})
     profile_args = ["nsys","launch","--session-new="+session,"--trace=cuda",
                     "--cuda-event-trace=false","--wait=all"] if profile else []
     marker = folder/"nsys-session.json"
     if profile: save(marker,session)
     with (folder/"console.log").open("w") as log:
-        proc = sp.Popen(profile_args+argv,stdout=log,stderr=sp.STDOUT)
+        proc = sp.Popen(profile_args+argv,stdout=log,stderr=sp.STDOUT,env=env)
         try:
             for i in range(420):
                 if proc.poll() not in (None,0) or (not profile and proc.poll() is not None):
