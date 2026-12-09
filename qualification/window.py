@@ -89,7 +89,7 @@ def main():
             # even when its launcher has exited and the worker's finally block did not run.
             for marker in evidence.rglob("nsys-session.json"):
                 session = json.loads(marker.read_text())
-                if re.fullmatch(r"VoltaPrefill[0-9]+",session):
+                if re.fullmatch(r"VoltaPrefill[0-9]+(?:x[0-9]+)?",session):
                     sp.run(["nsys","shutdown","--session="+session,"--kill=sigterm"],timeout=60)
         finally:
             sp.run([*compose, "start", "llama-swap"], check=True, timeout=90)

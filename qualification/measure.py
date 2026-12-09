@@ -86,7 +86,7 @@ def archived_args(key, folder):
 
 @contextmanager
 def server(binary, args, folder, profile=False):
-    session = "VoltaPrefill"+str(os.getpid())
+    session = f"VoltaPrefill{os.getpid()}x{time.monotonic_ns()}"
     argv = [str(binary),*args]
     save(folder/"argv.json",argv)
     env = os.environ.copy()
