@@ -1,0 +1,1651 @@
+From b2ae2ded8a9d29cdd099f4e700209ee73d234b58 Mon Sep 17 00:00:00 2001
+From: "sbedard18@gmail.com" <sbedard18@gmail.com>
+Date: Wed, 9 Dec 2026 14:21:01 +0000
+Subject: [PATCH] Port Volta prefill kernels to paged attention and two-stage
+ GDN
+
+Base: iamwavecut/ninfer-all b38f001951f94dfc252dd65b0d1f9b55705c2f54 (2026-12-09.1)
+Donor: drcain1/ninfer-volta ccad49ba1236aeff0fc82e5d806bde1aa9250775
+CUTLASS: NVIDIA/cutlass da5e086dab31d63815acafdac9a9c5893b1c69e2
+See third_party/volta/NOTICE for prior source attributions.
+---
+ src/ops/basic_sources.cmake                   |   1 +
+ src/ops/linear/sm70/sm70_gemm.cu              |  39 ++
+ src/ops/linear/sm70/sources.cmake             |  11 +
+ .../gated_delta_net/gated_delta_net.cpp       |  11 +-
+ .../gated_delta_net/two_stage/launch.h        |   2 +
+ .../gated_delta_net/two_stage/volta.cu        | 627 ++++++++++++++++++
+ src/ops/linear_attention/sources.cmake        |   1 +
+ .../dense/causal_cache/sm70/prefill_int8.cuh  | 473 +++++++++++++
+ .../dense/causal_cache/sm70/prompt.cu         |  20 +
+ src/ops/sparse_attention/sparse_attention.cu  |  10 +
+ src/ops/sparse_attention/volta.cu             | 191 ++++++
+ src/ops/sparse_attention/volta.h              |  13 +
+ tests/ops/test_sparse_attention.cpp           |   2 +
+ third_party/volta/LICENSE.llama               |  21 +
+ third_party/volta/NOTICE                      |  13 +
+ 15 files changed, 1433 insertions(+), 2 deletions(-)
+ create mode 100644 src/ops/linear_attention/gated_delta_net/two_stage/volta.cu
+ create mode 100644 src/ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh
+ create mode 100644 src/ops/sparse_attention/volta.cu
+ create mode 100644 src/ops/sparse_attention/volta.h
+ create mode 100644 third_party/volta/LICENSE.llama
+ create mode 100644 third_party/volta/NOTICE
+
+diff --git a/src/ops/basic_sources.cmake b/src/ops/basic_sources.cmake
+index 7ed32f18b262f81a5fd198775c8ffd80e94695ab..2feb34cc5a54dd7850bca7c88aa6769e4d6024b4 100644
+--- a/src/ops/basic_sources.cmake
++++ b/src/ops/basic_sources.cmake
+@@ -79,6 +79,7 @@ target_sources(ninfer_ops PRIVATE
+   "${CMAKE_CURRENT_LIST_DIR}/qsa_indexer/qsa_indexer.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/sparse_attention/sparse_attention.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/sparse_attention/split.cu"
++  "${CMAKE_CURRENT_LIST_DIR}/sparse_attention/volta.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/kv_stream/kv_stream.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/moe_route/moe_route.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/moe_experts/dense_rows.cu"
+diff --git a/src/ops/linear/sm70/sm70_gemm.cu b/src/ops/linear/sm70/sm70_gemm.cu
+index 617e4032ebf4d69ec479291466df7caffda8fdb9..c7840833ebcb30492e2a39f5e44d38ebc1d404f8 100644
+--- a/src/ops/linear/sm70/sm70_gemm.cu
++++ b/src/ops/linear/sm70/sm70_gemm.cu
+@@ -1,9 +1,13 @@
+ #include "ops/linear/sm70/sm70_gemm.h"
+ 
+ #include "core/device_launch.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "ops/linear/sm70/sm70_bf16_f16.cuh"
+ 
+ #include <cublas_v2.h>
++#ifdef NINFER_VOLTA_CUTLASS
++#include <cutlass/gemm/device/gemm.h>
++#endif
+ 
+ #include <algorithm>
+ #include <cstddef>
+@@ -85,6 +89,33 @@ __global__ void convert_activation_tail_kernel(const __nv_bfloat16* __restrict__
+                 0);
+ }
+ 
++#ifdef NINFER_VOLTA_CUTLASS
++// drcain1/ninfer-volta ccad49ba, prepared_cutlass.cuh. The prepared planes,
++// saturation corrections, destination leading dimension and epilogue belong to ninfer-all.
++template <int TileN>
++using VoltaGemm = cutlass::gemm::device::Gemm<
++    cutlass::half_t, cutlass::layout::RowMajor, cutlass::half_t, cutlass::layout::ColumnMajor,
++    float, cutlass::layout::RowMajor, float, cutlass::arch::OpClassTensorOp, cutlass::arch::Sm70,
++    cutlass::gemm::GemmShape<128, TileN, 32>, cutlass::gemm::GemmShape<64, 64, 32>,
++    cutlass::gemm::GemmShape<8, 8, 4>,
++    cutlass::epilogue::thread::LinearCombination<float, 4, float, float>,
++    cutlass::gemm::threadblock::GemmIdentityThreadblockSwizzle<8>, 2>;
++
++template <int TileN>
++bool prepared_gemm(const __half* w, int rows, int k, const __half* x, int tokens,
++                   float* out, std::int64_t ldc, cudaStream_t stream) {
++    using Kernel = VoltaGemm<TileN>;
++    typename Kernel::Arguments args{
++        {tokens, rows, k}, {reinterpret_cast<const cutlass::half_t*>(x), k},
++        {reinterpret_cast<const cutlass::half_t*>(w), k}, {out, ldc}, {out, ldc}, {1.f, 0.f}};
++    if (Kernel::can_implement(args) != cutlass::Status::kSuccess) return false;
++    Kernel gemm;
++    if (gemm(args, nullptr, stream) != cutlass::Status::kSuccess)
++        throw std::runtime_error("Volta prepared GEMM launch failed");
++    return true;
++}
++#endif
++
+ } // namespace
+ 
+ std::int32_t cublas_min_tokens() {
+@@ -149,6 +180,14 @@ void convert_activation(const __nv_bfloat16* x, std::int32_t k, std::int32_t tok
+ 
+ void gemm(const __half* w, std::int32_t rows, std::int32_t k, const __half* x, std::int32_t tokens,
+           float* out, std::int64_t ldc, cudaStream_t stream) {
++#ifdef NINFER_VOLTA_CUTLASS
++    if (current_device_volta() && current_device_compute_capability(0) == 70 && tokens >= 128 && k % 8 == 0 && rows % 4 == 0 && ldc % 4 == 0) {
++        const bool launched = rows >= 12288 || tokens < 1024
++            ? prepared_gemm<128>(w, rows, k, x, tokens, out, ldc, stream)
++            : prepared_gemm<256>(w, rows, k, x, tokens, out, ldc, stream);
++        if (launched) return;
++    }
++#endif
+     cublasHandle_t blas = handle_for_current_device();
+     check_blas(cublasSetStream(blas, stream), "cublasSetStream");
+     const float alpha = 1.0f;
+diff --git a/src/ops/linear/sm70/sources.cmake b/src/ops/linear/sm70/sources.cmake
+index 844b1e23bef7a5d738c892443d6b923051dccfb5..6a558784d48d99cfb0d0abefe691b0469d94b211 100644
+--- a/src/ops/linear/sm70/sources.cmake
++++ b/src/ops/linear/sm70/sources.cmake
+@@ -5,3 +5,14 @@ target_sources(ninfer_ops PRIVATE
+   "${CMAKE_CURRENT_LIST_DIR}/sm70_project.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/sm70_small.cu"
+ )
++
++set(NINFER_VOLTA_CUTLASS_DIR "" CACHE PATH "CUTLASS v4.4.2 tree for Volta prepared projection GEMMs")
++if(NINFER_ARCH_VOLTA AND NINFER_VOLTA_CUTLASS_DIR)
++  if(NOT EXISTS "${NINFER_VOLTA_CUTLASS_DIR}/include/cutlass/gemm/device/gemm.h")
++    message(FATAL_ERROR "NINFER_VOLTA_CUTLASS_DIR must contain include/cutlass/gemm/device/gemm.h")
++  endif()
++  set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/sm70_gemm.cu" APPEND PROPERTY
++    INCLUDE_DIRECTORIES "${NINFER_VOLTA_CUTLASS_DIR}/include")
++  set_property(SOURCE "${CMAKE_CURRENT_LIST_DIR}/sm70_gemm.cu" APPEND PROPERTY
++    COMPILE_DEFINITIONS NINFER_VOLTA_CUTLASS)
++endif()
+diff --git a/src/ops/linear_attention/gated_delta_net/gated_delta_net.cpp b/src/ops/linear_attention/gated_delta_net/gated_delta_net.cpp
+index 934e733b4b3bf749bfabc1ad557f8bc193831d5e..89df115473c321549f49660ce27980420bf2f253 100644
+--- a/src/ops/linear_attention/gated_delta_net/gated_delta_net.cpp
++++ b/src/ops/linear_attention/gated_delta_net/gated_delta_net.cpp
+@@ -3,6 +3,7 @@
+ 
+ 
+ #include "core/device_launch.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "core/layout.h"
+ #include "ops/common/device_route.h"
+ #include "ops/common/device_tier.h"
+@@ -276,8 +277,14 @@ void run_two_stage(const Tensor& q, const Tensor& k, const Tensor& v, const Tens
+         v.ne[1],
+         q.ne[2],
+         scale};
+-    two_stage::launch_prepare(args, qk, control, normalize_qk, stream);
+-    two_stage::launch_recurrence(args, qk, control, stream);
++    if (current_device_volta() && detail::current_device_compute_capability(0) == 70 &&
++        args.tokens >= 64 &&
++        (args.value_heads == 48 || args.value_heads == 32)) {
++        two_stage::launch_volta(args, qk, control, normalize_qk, stream);
++    } else {
++        two_stage::launch_prepare(args, qk, control, normalize_qk, stream);
++        two_stage::launch_recurrence(args, qk, control, stream);
++    }
+     if (staged) {
+         if (ssm_state_out.dtype == DType::FP16) {
+             detail::gated_delta_net::narrow_state_fp32_to_fp16(scratch.state_fp32, ssm_state_out,
+diff --git a/src/ops/linear_attention/gated_delta_net/two_stage/launch.h b/src/ops/linear_attention/gated_delta_net/two_stage/launch.h
+index 53ebfc680e77ca054a673f64dd877b791f7e946e..3cc6141c045f0a03f009452e144307568dd1af72 100644
+--- a/src/ops/linear_attention/gated_delta_net/two_stage/launch.h
++++ b/src/ops/linear_attention/gated_delta_net/two_stage/launch.h
+@@ -77,6 +77,8 @@ inline WorkspaceLayout workspace_layout(int qk_heads, int value_heads, int token
+     return layout;
+ }
+ 
++void launch_volta(const Arguments& args, QkChunk* qk, ControlChunk* control, bool normalize_qk,
++                  cudaStream_t stream);
+ void launch_prepare(const Arguments& args, QkChunk* qk, ControlChunk* control, bool normalize_qk,
+                     cudaStream_t stream);
+ void launch_recurrence(const Arguments& args, const QkChunk* qk, const ControlChunk* control,
+diff --git a/src/ops/linear_attention/gated_delta_net/two_stage/volta.cu b/src/ops/linear_attention/gated_delta_net/two_stage/volta.cu
+new file mode 100644
+index 0000000000000000000000000000000000000000..28a116030841bb5f6e10316e04d6f3f6dea3d382
+--- /dev/null
++++ b/src/ops/linear_attention/gated_delta_net/two_stage/volta.cu
+@@ -0,0 +1,627 @@
++// Adapted from drcain1/ninfer-volta (ccad49ba), recurrence/chunked/{prepare,recurrence}.cu.
++// The target supplies one contiguous sequence and FP32 state through the two-stage ABI.
++#include "ops/linear_attention/gated_delta_net/two_stage/launch.h"
++
++#include "core/device_launch.h"
++#include "ops/common/math.cuh"
++#include "ops/common/memory.cuh"
++#include "ops/common/warp.cuh"
++
++#include <cuda_fp16.h>
++
++namespace ninfer::ops::detail::gated_delta_net::two_stage {
++namespace {
++__device__ __forceinline__ void volta_prepare_hmma_rc(float (&c)[8], unsigned a0, unsigned a1,
++                                                      unsigned b0, unsigned b1) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700
++    asm("mma.sync.aligned.m8n8k4.row.col.f32.f16.f16.f32 "
++        "{%0,%1,%2,%3,%4,%5,%6,%7}, {%8,%9}, {%10,%11}, {%0,%1,%2,%3,%4,%5,%6,%7};\n"
++        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3]), "+f"(c[4]), "+f"(c[5]), "+f"(c[6]),
++          "+f"(c[7])
++        : "r"(a0), "r"(a1), "r"(b0), "r"(b1));
++#else
++    (void)c;
++    (void)a0;
++    (void)a1;
++    (void)b0;
++    (void)b1;
++#endif
++}
++
++__device__ __forceinline__ void volta_pow2_norm(float max_abs, float& scale, float& inv_scale) {
++    if (!(max_abs > 0.f) || !isfinite(max_abs)) {
++        scale     = 1.f;
++        inv_scale = 1.f;
++        return;
++    }
++    const int exp   = static_cast<int>((__float_as_uint(max_abs) >> 23) & 0xffu) - 127;
++    const int shift = max(-120, min(120, 8 - exp));
++    scale           = __uint_as_float(static_cast<unsigned>(127 + shift) << 23);
++    inv_scale       = __uint_as_float(static_cast<unsigned>(127 - shift) << 23);
++}
++
++struct PrepareShared {
++    QkChunk qk;
++    ControlChunk control;
++    float prefix[kChunkSize];
++    float beta[kChunkSize];
++    float lower[kChunkSize * kChunkSize];
++    __align__(16) half q_h[kChunkSize][kStateDim + 8];
++    __align__(16) half k_h[kChunkSize][kStateDim + 8];
++    float wmax_q[8];
++    float wmax_k[8];
++};
++
++template <bool Normalize>
++__global__
++__launch_bounds__(256, 2) void volta_prepare_kernel(Arguments args,
++                                                    QkChunk* __restrict__ qk_workspace,
++                                                    ControlChunk* __restrict__ control_workspace) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ != 700
++    return;
++#endif
++    __shared__ PrepareShared sm;
++    const int tid = threadIdx.x, lane = tid & 31;
++    const int head = blockIdx.x % args.value_heads, chunk = blockIdx.x / args.value_heads;
++    const int start = chunk * kChunkSize, length = min(kChunkSize, args.tokens - start);
++    const int group = args.value_heads / args.qk_heads, qh = head / group;
++    const int row = tid / 16, col = (tid & 15) * 8;
++    const auto qo = (static_cast<std::int64_t>(start + row) * args.qk_heads + qh) * kStateDim;
++
++    float q[8]{}, k[8]{};
++    if (row < length) {
++        const uint4 qp = load_vec<uint4>(args.q + qo + col);
++        const uint4 kp = load_vec<uint4>(args.k + qo + col);
++        const auto* qb = reinterpret_cast<const __nv_bfloat16*>(&qp);
++        const auto* kb = reinterpret_cast<const __nv_bfloat16*>(&kp);
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            q[i] = __bfloat162float(qb[i]);
++            k[i] = __bfloat162float(kb[i]);
++        }
++    }
++    if constexpr (Normalize) {
++        float qs = 0, ks = 0;
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            qs = fmaf(q[i], q[i], qs);
++            ks = fmaf(k[i], k[i], ks);
++        }
++        qs             = warp_sum<16>(qs);
++        ks             = warp_sum<16>(ks);
++        const float qi = rsqrtf(qs + kNormEps), ki = rsqrtf(ks + kNormEps);
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            q[i] *= qi;
++            k[i] *= ki;
++        }
++    }
++    float q_rep[8], k_rep[8];
++    float mq = 0.f, mk = 0.f;
++#pragma unroll
++    for (int i = 0; i < 8; ++i) {
++        const __nv_bfloat16 qb              = __float2bfloat16_rn(q[i]);
++        const __nv_bfloat16 kb              = __float2bfloat16_rn(k[i]);
++        sm.qk.q[vector_index(row, col + i)] = qb;
++        sm.qk.k[vector_index(row, col + i)] = kb;
++        q_rep[i]                            = __bfloat162float(qb);
++        k_rep[i]                            = __bfloat162float(kb);
++        if constexpr (!Normalize) {
++            mq = fmaxf(mq, fabsf(q_rep[i]));
++            mk = fmaxf(mk, fabsf(k_rep[i]));
++        }
++    }
++    if constexpr (Normalize) {
++        constexpr float kNormScale = 256.f;
++        __align__(16) half2 qh2[4], kh2[4];
++#pragma unroll
++        for (int j = 0; j < 4; ++j) {
++            qh2[j] = __floats2half2_rn(q_rep[j * 2] * kNormScale, q_rep[j * 2 + 1] * kNormScale);
++            kh2[j] = __floats2half2_rn(k_rep[j * 2] * kNormScale, k_rep[j * 2 + 1] * kNormScale);
++        }
++        *reinterpret_cast<uint4*>(&sm.q_h[row][col]) = *reinterpret_cast<const uint4*>(qh2);
++        *reinterpret_cast<uint4*>(&sm.k_h[row][col]) = *reinterpret_cast<const uint4*>(kh2);
++    } else {
++        const int warp = tid >> 5;
++#pragma unroll
++        for (int step = 16; step; step >>= 1) {
++            mq = fmaxf(mq, __shfl_xor_sync(0xffffffffu, mq, step));
++            mk = fmaxf(mk, __shfl_xor_sync(0xffffffffu, mk, step));
++        }
++        if (lane == 0) {
++            sm.wmax_q[warp] = mq;
++            sm.wmax_k[warp] = mk;
++        }
++    }
++    if (tid < 32) sm.control.padding[tid] = 0;
++    if (tid < kChunkSize) {
++        const auto off = static_cast<std::int64_t>(start + tid) * args.value_heads + head;
++        float g        = tid < length ? args.g[off] : 0.0F;
++        sm.beta[tid]   = tid < length ? args.beta[off] : 0.0F;
++#pragma unroll
++        for (int offset = 1; offset < kChunkSize; offset <<= 1) {
++            const float previous = __shfl_up_sync(0xffffU, g, offset, kChunkSize);
++            if (tid >= offset) g += previous;
++        }
++        sm.prefix[tid]         = g;
++        sm.control.prefix[tid] = exp2_approx(g * kLog2e);
++        const float last       = __shfl_sync(0xffffU, g, kChunkSize - 1, kChunkSize);
++        sm.control.suffix[tid] = exp2_approx((last - g) * kLog2e);
++    }
++    __syncthreads();
++
++    // Both products consume the same represented Q/K that recurrence will load.
++    float inv_q = 1.f, inv_k = 1.f;
++    if constexpr (!Normalize) {
++        float max_q = 0.f, max_k = 0.f;
++#pragma unroll
++        for (int w = 0; w < 8; ++w) {
++            max_q = fmaxf(max_q, sm.wmax_q[w]);
++            max_k = fmaxf(max_k, sm.wmax_k[w]);
++        }
++        float sc_q, sc_k;
++        volta_pow2_norm(max_q, sc_q, inv_q);
++        volta_pow2_norm(max_k, sc_k, inv_k);
++        __align__(16) half2 qh2[4], kh2[4];
++#pragma unroll
++        for (int j = 0; j < 4; ++j) {
++            qh2[j] = __floats2half2_rn(q_rep[j * 2] * sc_q, q_rep[j * 2 + 1] * sc_q);
++            kh2[j] = __floats2half2_rn(k_rep[j * 2] * sc_k, k_rep[j * 2 + 1] * sc_k);
++        }
++        *reinterpret_cast<uint4*>(&sm.q_h[row][col]) = *reinterpret_cast<const uint4*>(qh2);
++        *reinterpret_cast<uint4*>(&sm.k_h[row][col]) = *reinterpret_cast<const uint4*>(kh2);
++        __syncthreads();
++    }
++    if (tid < 128) {
++        const int warp  = tid >> 5;
++        const int qp    = (lane >> 2) & 3;
++        const int h     = lane >> 4;
++        const int t     = lane & 3;
++        const int a_row = (warp & 1) * 8 + t + 4 * h;
++        const int b_row = (qp & 1) * 8 + t + 4 * h;
++        const half* ap  = (warp < 2) ? &sm.k_h[a_row][0] : &sm.q_h[a_row][0];
++        const half* bp  = &sm.k_h[b_row][0];
++        float acc[8]    = {};
++#pragma unroll 8
++        for (int d = 0; d < kStateDim; d += 8) {
++            const uint4 a8 = *reinterpret_cast<const uint4*>(ap + d);
++            const uint4 b8 = *reinterpret_cast<const uint4*>(bp + d);
++            volta_prepare_hmma_rc(acc, a8.x, a8.y, b8.x, b8.y);
++            volta_prepare_hmma_rc(acc, a8.z, a8.w, b8.z, b8.w);
++        }
++        if (qp < 2) {
++            const float inv_a = (warp < 2) ? inv_k : inv_q;
++            const int r0      = (warp & 1) * 8 + (lane & 1) + 4 * h;
++            const int r1      = r0 + 2;
++            const int c0      = qp * 8 + (lane & 2);
++            const auto emit   = [&](int r, int c, float raw) {
++                const float scaled = Normalize ? raw * (1.f / 65536.f) : (raw * inv_a) * inv_k;
++                // Do not evaluate upper-triangle exponentials: g can be strongly negative.
++                const float value =
++                    r >= c ? scaled * exp2_approx((sm.prefix[r] - sm.prefix[c]) * kLog2e) : 0.0F;
++                if (warp < 2)
++                    sm.lower[r * kChunkSize + c] = r > c ? sm.beta[r] * value : 0.0F;
++                else
++                    sm.control.mqk[square_index(r, c)] = value;
++            };
++            emit(r0, c0 + 0, acc[0]);
++            emit(r0, c0 + 1, acc[1]);
++            emit(r1, c0 + 0, acc[2]);
++            emit(r1, c0 + 1, acc[3]);
++            emit(r0, c0 + 4, acc[4]);
++            emit(r0, c0 + 5, acc[5]);
++            emit(r1, c0 + 4, acc[6]);
++            emit(r1, c0 + 5, acc[7]);
++        }
++    }
++    __syncthreads();
++    if (tid < 32) {
++        const int c = lane & 15;
++#pragma unroll
++        for (int r = 0; r < kChunkSize; ++r) {
++            float value = r == c ? 1.0F : 0.0F;
++#pragma unroll
++            for (int j = 0; j < r; ++j)
++                value = fmaf(-sm.lower[r * kChunkSize + j], sm.control.solve[square_index(j, c)],
++                             value);
++            if (lane < 16) sm.control.solve[square_index(r, c)] = value;
++            __syncwarp();
++        }
++    }
++    __syncthreads();
++    sm.control.solve[square_index(row, tid & 15)] *= sm.beta[tid & 15];
++    __syncthreads();
++
++    const int chunks = chunk_count(args.tokens);
++    auto* ctrl       = reinterpret_cast<uint4*>(control_workspace +
++                                                static_cast<std::int64_t>(head) * chunks + chunk);
++    const auto* src  = reinterpret_cast<const uint4*>(&sm.control);
++    if (tid < sizeof(ControlChunk) / 16) ctrl[tid] = src[tid];
++    // Only the first value head in a group publishes Q/K. Other producers never read this
++    // workspace; the following kernel supplies the only producer/consumer synchronization.
++    if (head % group == 0) {
++        auto* dst =
++            reinterpret_cast<uint4*>(qk_workspace + static_cast<std::int64_t>(qh) * chunks + chunk);
++        const auto* data = reinterpret_cast<const uint4*>(&sm.qk);
++#pragma unroll
++        for (int i = tid; i < sizeof(QkChunk) / 16; i += 256) dst[i] = data[i];
++    }
++}
++
++__device__ __forceinline__ void volta_hmma_rr(float (&c)[8], unsigned a0, unsigned a1, unsigned b0,
++                                              unsigned b1) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700
++    asm("mma.sync.aligned.m8n8k4.row.row.f32.f16.f16.f32 "
++        "{%0,%1,%2,%3,%4,%5,%6,%7}, {%8,%9}, {%10,%11}, {%0,%1,%2,%3,%4,%5,%6,%7};\n"
++        : "+f"(c[0]), "+f"(c[1]), "+f"(c[2]), "+f"(c[3]), "+f"(c[4]), "+f"(c[5]), "+f"(c[6]),
++          "+f"(c[7])
++        : "r"(a0), "r"(a1), "r"(b0), "r"(b1));
++#else
++    (void)c;
++    (void)a0;
++    (void)a1;
++    (void)b0;
++    (void)b1;
++#endif
++}
++
++__device__ __forceinline__ int volta_swiz32(int r, int col4) { return col4 ^ ((r >> 1) & 1); }
++
++// 30.0 KB static shared memory -> 3 CTAs/SM on Volta (96 KB smem).
++// solve @ R and mqk @ Delta execute in exact FP32 (matching Blackwell TF32/FP32 precision).
++struct VoltaGdnShared {
++    __align__(16) half q_h[kChunkSize][kStateDim + 8];
++    __align__(16) half k_h[kChunkSize][kStateDim + 8];
++    __align__(16) half kt_h[kStateDim][kChunkSize + 8];
++    __align__(16) uint2 s_h[kStateDim][8];
++    __align__(16) uint2 ds_h[kChunkSize][8];
++    float solve_f[kChunkSize][kChunkSize + 1];
++    float mqk_f[kChunkSize][kChunkSize + 1];
++    float r_f[kChunkSize][33];
++
++    union {
++        float v_f[kChunkSize][33];
++        float d_f[kChunkSize][33];
++    };
++
++    float prefix[kChunkSize];
++    float suffix[kChunkSize];
++    float wmax_s[4], wmax_q[4], wmax_k[4], wmax_ds[4];
++};
++
++__global__ __launch_bounds__(128, 3) void volta_chunk_recurrence_kernel(
++    Arguments args, const QkChunk* __restrict__ qk_workspace,
++    const ControlChunk* __restrict__ control_workspace) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ != 700
++    return;
++#endif
++    constexpr int kDV     = 32;
++    constexpr int stripes = kStateDim / kDV;
++    __shared__ VoltaGdnShared sm;
++
++    const int tid    = static_cast<int>(threadIdx.x);
++    const int warp   = tid >> 5;
++    const int lane   = tid & 31;
++    const int qp     = (lane >> 2) & 3;
++    const int h      = lane >> 4;
++    const int t      = lane & 3;
++    const int a_row  = t + 4 * h;
++    const int c_row0 = (lane & 1) + 4 * h;
++    const int c_row1 = c_row0 + 2;
++    const int c_col  = qp * 8 + (lane & 2);
++    const int b_col4 = 2 * qp + h;
++    const int w_k0   = warp * 32;
++
++
++    const int head        = int(blockIdx.x) / stripes;
++    const int v0          = (int(blockIdx.x) % stripes) * kDV;
++    const int chunks      = chunk_count(args.tokens);
++    const int qh          = head / (args.value_heads / args.qk_heads);
++    const auto state_base = static_cast<std::int64_t>(head) * kStateDim * kStateDim;
++    const float* state_in = args.state_in + state_base;
++    float* state_out      = args.state_out + state_base;
++    float state[4][8];
++#pragma unroll
++    for (int mi = 0; mi < 4; ++mi) {
++        const int r0 = w_k0 + mi * 8 + c_row0;
++        const int r1 = w_k0 + mi * 8 + c_row1;
++        state[mi][0] = state_in[std::int64_t(v0 + c_col + 0) * kStateDim + r0];
++        state[mi][1] = state_in[std::int64_t(v0 + c_col + 1) * kStateDim + r0];
++        state[mi][2] = state_in[std::int64_t(v0 + c_col + 0) * kStateDim + r1];
++        state[mi][3] = state_in[std::int64_t(v0 + c_col + 1) * kStateDim + r1];
++        state[mi][4] = state_in[std::int64_t(v0 + c_col + 4) * kStateDim + r0];
++        state[mi][5] = state_in[std::int64_t(v0 + c_col + 5) * kStateDim + r0];
++        state[mi][6] = state_in[std::int64_t(v0 + c_col + 4) * kStateDim + r1];
++        state[mi][7] = state_in[std::int64_t(v0 + c_col + 5) * kStateDim + r1];
++    }
++
++    for (int c = 0; c < chunks; ++c) {
++        const QkChunk& qk      = qk_workspace[static_cast<std::int64_t>(qh) * chunks + c];
++        const ControlChunk& ct = control_workspace[static_cast<std::int64_t>(head) * chunks + c];
++
++        float ms = 0.f;
++#pragma unroll
++        for (int mi = 0; mi < 4; ++mi)
++#pragma unroll
++            for (int i = 0; i < 8; ++i) ms = fmaxf(ms, fabsf(state[mi][i]));
++
++        float qf_reg[2][8], kf_reg[2][8];
++        float mq = 0.f, mk = 0.f;
++        const int qr = tid >> 3, qg8 = (tid & 7) * 2;
++#pragma unroll
++        for (int p = 0; p < 2; ++p) {
++            const int src_col = ((qg8 + p) * 8) ^ (qr * 8);
++            const uint4 qq = __ldg(reinterpret_cast<const uint4*>(qk.q + qr * kStateDim + src_col));
++            const uint4 kk = __ldg(reinterpret_cast<const uint4*>(qk.k + qr * kStateDim + src_col));
++            const auto* qb = reinterpret_cast<const __nv_bfloat162*>(&qq);
++            const auto* kb = reinterpret_cast<const __nv_bfloat162*>(&kk);
++#pragma unroll
++            for (int j = 0; j < 4; ++j) {
++                const float2 fq      = __bfloat1622float2(qb[j]);
++                const float2 fk      = __bfloat1622float2(kb[j]);
++                qf_reg[p][j * 2]     = fq.x;
++                qf_reg[p][j * 2 + 1] = fq.y;
++                kf_reg[p][j * 2]     = fk.x;
++                kf_reg[p][j * 2 + 1] = fk.y;
++                mq                   = fmaxf(mq, fmaxf(fabsf(fq.x), fabsf(fq.y)));
++                mk                   = fmaxf(mk, fmaxf(fabsf(fk.x), fabsf(fk.y)));
++            }
++        }
++        {
++            const int r   = tid >> 3;
++            const int col = (tid & 7) * 4;
++            const int tok = c * kChunkSize + r;
++            const uint2 vr =
++                (tok < args.tokens)
++                    ? __ldg(reinterpret_cast<const uint2*>(
++                          args.v +
++                          (static_cast<std::int64_t>(tok) * args.value_heads + head) * kStateDim +
++                          v0 + col))
++                    : make_uint2(0, 0);
++            const auto* vb     = reinterpret_cast<const __nv_bfloat162*>(&vr);
++            const float2 f0    = __bfloat1622float2(vb[0]);
++            const float2 f1    = __bfloat1622float2(vb[1]);
++            sm.v_f[r][col + 0] = f0.x;
++            sm.v_f[r][col + 1] = f0.y;
++            sm.v_f[r][col + 2] = f1.x;
++            sm.v_f[r][col + 3] = f1.y;
++        }
++        if (tid < kChunkSize) {
++            sm.prefix[tid] = __ldg(ct.prefix + tid);
++            sm.suffix[tid] = __ldg(ct.suffix + tid);
++        }
++        {
++            const int sr               = tid >> 3;
++            const int sc_col           = (tid & 7) * 2;
++            sm.solve_f[sr][sc_col + 0] = __ldg(ct.solve + square_index(sr, sc_col));
++            sm.solve_f[sr][sc_col + 1] = __ldg(ct.solve + square_index(sr, sc_col + 1));
++            sm.mqk_f[sr][sc_col + 0]   = __ldg(ct.mqk + square_index(sr, sc_col));
++            sm.mqk_f[sr][sc_col + 1]   = __ldg(ct.mqk + square_index(sr, sc_col + 1));
++        }
++#pragma unroll
++        for (int step = 16; step; step >>= 1) {
++            ms = fmaxf(ms, __shfl_xor_sync(0xffffffffu, ms, step));
++            mq = fmaxf(mq, __shfl_xor_sync(0xffffffffu, mq, step));
++            mk = fmaxf(mk, __shfl_xor_sync(0xffffffffu, mk, step));
++        }
++        if (lane == 0) {
++            sm.wmax_s[warp] = ms;
++            sm.wmax_q[warp] = mq;
++            sm.wmax_k[warp] = mk;
++        }
++        __syncthreads();
++
++        float sc_s, inv_s, sc_q, inv_q, sc_k, inv_k;
++        volta_pow2_norm(fmaxf(fmaxf(sm.wmax_s[0], sm.wmax_s[1]), fmaxf(sm.wmax_s[2], sm.wmax_s[3])),
++                        sc_s, inv_s);
++        volta_pow2_norm(fmaxf(fmaxf(sm.wmax_q[0], sm.wmax_q[1]), fmaxf(sm.wmax_q[2], sm.wmax_q[3])),
++                        sc_q, inv_q);
++        volta_pow2_norm(fmaxf(fmaxf(sm.wmax_k[0], sm.wmax_k[1]), fmaxf(sm.wmax_k[2], sm.wmax_k[3])),
++                        sc_k, inv_k);
++
++#pragma unroll
++        for (int p = 0; p < 2; ++p) {
++            const int col = (qg8 + p) * 8;
++            __align__(16) half2 qh2[4], kh2[4];
++#pragma unroll
++            for (int j = 0; j < 4; ++j) {
++                qh2[j] = __floats2half2_rn(qf_reg[p][j * 2] * sc_q, qf_reg[p][j * 2 + 1] * sc_q);
++                kh2[j] = __floats2half2_rn(kf_reg[p][j * 2] * sc_k, kf_reg[p][j * 2 + 1] * sc_k);
++                sm.kt_h[col + j * 2 + 0][qr] = __low2half(kh2[j]);
++                sm.kt_h[col + j * 2 + 1][qr] = __high2half(kh2[j]);
++            }
++            *reinterpret_cast<uint4*>(&sm.q_h[qr][col]) = *reinterpret_cast<const uint4*>(qh2);
++            *reinterpret_cast<uint4*>(&sm.k_h[qr][col]) = *reinterpret_cast<const uint4*>(kh2);
++        }
++#pragma unroll
++        for (int mi = 0; mi < 4; ++mi) {
++            const int r0  = w_k0 + mi * 8 + c_row0;
++            const int r1  = w_k0 + mi * 8 + c_row1;
++            const int sub = (lane & 2) >> 1;
++            reinterpret_cast<half2*>(&sm.s_h[r0][volta_swiz32(r0, qp * 2 + 0)])[sub] =
++                __floats2half2_rn(state[mi][0] * sc_s, state[mi][1] * sc_s);
++            reinterpret_cast<half2*>(&sm.s_h[r1][volta_swiz32(r1, qp * 2 + 0)])[sub] =
++                __floats2half2_rn(state[mi][2] * sc_s, state[mi][3] * sc_s);
++            reinterpret_cast<half2*>(&sm.s_h[r0][volta_swiz32(r0, qp * 2 + 1)])[sub] =
++                __floats2half2_rn(state[mi][4] * sc_s, state[mi][5] * sc_s);
++            reinterpret_cast<half2*>(&sm.s_h[r1][volta_swiz32(r1, qp * 2 + 1)])[sub] =
++                __floats2half2_rn(state[mi][6] * sc_s, state[mi][7] * sc_s);
++        }
++        __syncthreads();
++
++        float acc_qh[8] = {};
++        {
++            const half* a_row_ptr = (warp < 2) ? &sm.k_h[(warp & 1) * 8 + a_row][0]
++                                               : &sm.q_h[(warp & 1) * 8 + a_row][0];
++#pragma unroll 8
++            for (int k = 0; k < kStateDim; k += 4) {
++                const uint2 a4 = *reinterpret_cast<const uint2*>(a_row_ptr + k);
++                const int br   = k + t;
++                const uint2 b4 = sm.s_h[br][volta_swiz32(br, b_col4)];
++                volta_hmma_rr(acc_qh, a4.x, a4.y, b4.x, b4.y);
++            }
++            const float inv_a = (warp < 2) ? inv_k : inv_q;
++#pragma unroll
++            for (int i = 0; i < 8; ++i) acc_qh[i] = (acc_qh[i] * inv_a) * inv_s;
++        }
++        if (warp < 2) {
++            const int r0          = warp * 8 + c_row0;
++            const int r1          = warp * 8 + c_row1;
++            const float p0        = sm.prefix[r0];
++            const float p1        = sm.prefix[r1];
++            sm.r_f[r0][c_col + 0] = sm.v_f[r0][c_col + 0] - p0 * acc_qh[0];
++            sm.r_f[r0][c_col + 1] = sm.v_f[r0][c_col + 1] - p0 * acc_qh[1];
++            sm.r_f[r1][c_col + 0] = sm.v_f[r1][c_col + 0] - p1 * acc_qh[2];
++            sm.r_f[r1][c_col + 1] = sm.v_f[r1][c_col + 1] - p1 * acc_qh[3];
++            sm.r_f[r0][c_col + 4] = sm.v_f[r0][c_col + 4] - p0 * acc_qh[4];
++            sm.r_f[r0][c_col + 5] = sm.v_f[r0][c_col + 5] - p0 * acc_qh[5];
++            sm.r_f[r1][c_col + 4] = sm.v_f[r1][c_col + 4] - p1 * acc_qh[6];
++            sm.r_f[r1][c_col + 5] = sm.v_f[r1][c_col + 5] - p1 * acc_qh[7];
++        }
++        __syncthreads();
++
++        // Exact FP32 Delta = solve @ R across all 128 threads (4 rows x 1 col per thread).
++        {
++            const int col    = lane;
++            const int r_base = warp * 4;
++            float rf[kChunkSize];
++#pragma unroll
++            for (int k = 0; k < kChunkSize; ++k) rf[k] = sm.r_f[k][col];
++            float mds = 0.f;
++#pragma unroll
++            for (int i = 0; i < 4; ++i) {
++                const int r = r_base + i;
++                float dl    = 0.f;
++#pragma unroll
++                for (int k = 0; k < kChunkSize; ++k) dl = fmaf(sm.solve_f[r][k], rf[k], dl);
++                sm.d_f[r][col] = dl;
++                mds            = fmaxf(mds, fabsf(dl * sm.suffix[r]));
++            }
++#pragma unroll
++            for (int step = 16; step; step >>= 1)
++                mds = fmaxf(mds, __shfl_xor_sync(0xffffffffu, mds, step));
++            if (lane == 0) sm.wmax_ds[warp] = mds;
++        }
++        __syncthreads();
++
++        float sc_ds, inv_ds;
++        volta_pow2_norm(
++            fmaxf(fmaxf(sm.wmax_ds[0], sm.wmax_ds[1]), fmaxf(sm.wmax_ds[2], sm.wmax_ds[3])), sc_ds,
++            inv_ds);
++        {
++            const int r         = tid >> 3;
++            const int col4      = tid & 7;
++            const float sc_ds_r = sc_ds * sm.suffix[r];
++            const half2 s0      = __floats2half2_rn(sm.d_f[r][col4 * 4 + 0] * sc_ds_r,
++                                                    sm.d_f[r][col4 * 4 + 1] * sc_ds_r);
++            const half2 s1      = __floats2half2_rn(sm.d_f[r][col4 * 4 + 2] * sc_ds_r,
++                                                    sm.d_f[r][col4 * 4 + 3] * sc_ds_r);
++            sm.ds_h[r][volta_swiz32(r, col4)] =
++                make_uint2(*reinterpret_cast<const std::uint32_t*>(&s0),
++                           *reinterpret_cast<const std::uint32_t*>(&s1));
++        }
++        __syncthreads();
++
++        // Exact FP32 Output = (prefix * (Q @ S^T) + mqk @ Delta) * scale.
++        if (warp >= 2) {
++            const int m_off = (warp - 2) * 8;
++            const int r0    = m_off + c_row0;
++            const int r1    = m_off + c_row1;
++            float o_acc[8]  = {};
++#pragma unroll
++            for (int k = 0; k < kChunkSize; ++k) {
++                const float m0 = sm.mqk_f[r0][k];
++                const float m1 = sm.mqk_f[r1][k];
++                const float d0 = sm.d_f[k][c_col + 0];
++                const float d1 = sm.d_f[k][c_col + 1];
++                const float d4 = sm.d_f[k][c_col + 4];
++                const float d5 = sm.d_f[k][c_col + 5];
++                o_acc[0]       = fmaf(m0, d0, o_acc[0]);
++                o_acc[1]       = fmaf(m0, d1, o_acc[1]);
++                o_acc[2]       = fmaf(m1, d0, o_acc[2]);
++                o_acc[3]       = fmaf(m1, d1, o_acc[3]);
++                o_acc[4]       = fmaf(m0, d4, o_acc[4]);
++                o_acc[5]       = fmaf(m0, d5, o_acc[5]);
++                o_acc[6]       = fmaf(m1, d4, o_acc[6]);
++                o_acc[7]       = fmaf(m1, d5, o_acc[7]);
++            }
++            const float p0 = sm.prefix[r0];
++            const float p1 = sm.prefix[r1];
++            const int t0   = c * kChunkSize + r0;
++            const int t1   = c * kChunkSize + r1;
++            if (t0 < args.tokens) {
++                const auto off0 =
++                    (static_cast<std::int64_t>(t0) * args.value_heads + head) * kStateDim + v0 +
++                    c_col;
++                store_vec(args.out + off0 + 0,
++                          __floats2bfloat162_rn((p0 * acc_qh[0] + o_acc[0]) * args.scale,
++                                                (p0 * acc_qh[1] + o_acc[1]) * args.scale));
++                store_vec(args.out + off0 + 4,
++                          __floats2bfloat162_rn((p0 * acc_qh[4] + o_acc[4]) * args.scale,
++                                                (p0 * acc_qh[5] + o_acc[5]) * args.scale));
++            }
++            if (t1 < args.tokens) {
++                const auto off1 =
++                    (static_cast<std::int64_t>(t1) * args.value_heads + head) * kStateDim + v0 +
++                    c_col;
++                store_vec(args.out + off1 + 0,
++                          __floats2bfloat162_rn((p1 * acc_qh[2] + o_acc[2]) * args.scale,
++                                                (p1 * acc_qh[3] + o_acc[3]) * args.scale));
++                store_vec(args.out + off1 + 4,
++                          __floats2bfloat162_rn((p1 * acc_qh[6] + o_acc[6]) * args.scale,
++                                                (p1 * acc_qh[7] + o_acc[7]) * args.scale));
++            }
++        }
++        {
++            const float decay = sm.prefix[kChunkSize - 1];
++            float upd[4][8]   = {};
++#pragma unroll
++            for (int k = 0; k < kChunkSize; k += 4) {
++                const int br   = k + t;
++                const uint2 b4 = sm.ds_h[br][volta_swiz32(br, b_col4)];
++#pragma unroll
++                for (int mi = 0; mi < 4; ++mi) {
++                    const uint2 a4 =
++                        *reinterpret_cast<const uint2*>(&sm.kt_h[w_k0 + mi * 8 + a_row][k]);
++                    volta_hmma_rr(upd[mi], a4.x, a4.y, b4.x, b4.y);
++                }
++            }
++#pragma unroll
++            for (int mi = 0; mi < 4; ++mi)
++#pragma unroll
++                for (int i = 0; i < 8; ++i)
++                    state[mi][i] = fmaf(state[mi][i], decay, (upd[mi][i] * inv_k) * inv_ds);
++        }
++        __syncthreads();
++    }
++
++#pragma unroll
++    for (int mi = 0; mi < 4; ++mi) {
++        const int r0                                             = w_k0 + mi * 8 + c_row0;
++        const int r1                                             = w_k0 + mi * 8 + c_row1;
++        state_out[std::int64_t(v0 + c_col + 0) * kStateDim + r0] = state[mi][0];
++        state_out[std::int64_t(v0 + c_col + 1) * kStateDim + r0] = state[mi][1];
++        state_out[std::int64_t(v0 + c_col + 0) * kStateDim + r1] = state[mi][2];
++        state_out[std::int64_t(v0 + c_col + 1) * kStateDim + r1] = state[mi][3];
++        state_out[std::int64_t(v0 + c_col + 4) * kStateDim + r0] = state[mi][4];
++        state_out[std::int64_t(v0 + c_col + 5) * kStateDim + r0] = state[mi][5];
++        state_out[std::int64_t(v0 + c_col + 4) * kStateDim + r1] = state[mi][6];
++        state_out[std::int64_t(v0 + c_col + 5) * kStateDim + r1] = state[mi][7];
++    }
++}
++} // namespace
++
++void launch_volta(const Arguments& args, QkChunk* qk, ControlChunk* control, bool normalize_qk,
++                  cudaStream_t stream) {
++    const auto blocks = static_cast<unsigned>(static_cast<std::int64_t>(args.value_heads) *
++                                              chunk_count(args.tokens));
++    if (normalize_qk)
++        volta_prepare_kernel<true><<<blocks, 256, 0, stream>>>(args, qk, control);
++    else
++        volta_prepare_kernel<false><<<blocks, 256, 0, stream>>>(args, qk, control);
++    CUDA_CHECK(cudaGetLastError());
++    volta_chunk_recurrence_kernel<<<args.value_heads*(kStateDim / 32), 128, 0, stream>>>(args, qk,
++                                                                                         control);
++    CUDA_CHECK(cudaGetLastError());
++}
++} // namespace ninfer::ops::detail::gated_delta_net::two_stage
+diff --git a/src/ops/linear_attention/sources.cmake b/src/ops/linear_attention/sources.cmake
+index 1faa99ad37cabc61696ee69a23a6d761722382d2..6da31282ee58ad2bceffd1e1a93899b390ee8535 100644
+--- a/src/ops/linear_attention/sources.cmake
++++ b/src/ops/linear_attention/sources.cmake
+@@ -7,6 +7,7 @@ target_sources(ninfer_ops PRIVATE
+   "${CMAKE_CURRENT_LIST_DIR}/gated_delta_net/chunked/prepare_wy_wu.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/gated_delta_net/chunked/state_passing.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/gated_delta_net/chunked/output.cu"
++  "${CMAKE_CURRENT_LIST_DIR}/gated_delta_net/two_stage/volta.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/gated_delta_net/two_stage/prepare.cu"
+   "${CMAKE_CURRENT_LIST_DIR}/gated_delta_net/two_stage/recurrence.cu"
+ )
+diff --git a/src/ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh b/src/ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh
+new file mode 100644
+index 0000000000000000000000000000000000000000..654bef5eb870759907208f8a18a1cf825ac89673
+--- /dev/null
++++ b/src/ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh
+@@ -0,0 +1,473 @@
++#pragma once
++// Adapted from drcain1/ninfer-volta (ccad49ba), causal_cache/volta/prefill.cuh.
++// Reads INT8 keys and values directly from the target engine's paged cache.
++#include "core/device_launch.h"
++#include "ops/kernel/paged_kv_address.cuh"
++#include "ops/kv_cache/hadamard_d256.cuh"
++#include "ops/softmax_attention/dense/causal_cache/sm70/small_t_common.cuh"
++#include <cmath>
++#include <cstdint>
++
++// Eight warps own 128 grouped query rows (16 rows x 256 dims per warp via 2x2
++// HMMA tiles) and share 64 gathered K/V rows overlayed in 96 KB shared memory.
++// P stays purely in registers via warp shuffles; Q/K/V use conflict-free XOR
++// swizzles with STS.128 stores and full double-buffered register prefetch.
++namespace ninfer::ops::detail::volta_prefill {
++constexpr int kCausalHeadDim = 256;
++constexpr int kWarps         = 8;
++constexpr int kRows          = kWarps * 16;
++constexpr int kBc            = 64;
++constexpr int kThreads       = kWarps * 32;
++constexpr int kSharedBytes   = (kRows * kCausalHeadDim + kBc * kCausalHeadDim) * 2;
++static_assert(kSharedBytes == 96 * 1024);
++
++__device__ __forceinline__ float exp2_approx(float x) {
++    float y;
++    asm("ex2.approx.ftz.f32 %0, %1;" : "=f"(y) : "f"(x));
++    return y;
++}
++
++__device__ __forceinline__ std::uint32_t smem_u32(const void* ptr) {
++    return static_cast<std::uint32_t>(__cvta_generic_to_shared(ptr));
++}
++
++__device__ __forceinline__ uint4 lds128(std::uint32_t addr) {
++    uint4 r;
++    asm("ld.shared.v4.u32 {%0,%1,%2,%3}, [%4];"
++        : "=r"(r.x), "=r"(r.y), "=r"(r.z), "=r"(r.w)
++        : "r"(addr));
++    return r;
++}
++
++__device__ __forceinline__ uint2 lds64(std::uint32_t addr) {
++    uint2 r;
++    asm("ld.shared.v2.u32 {%0,%1}, [%2];" : "=r"(r.x), "=r"(r.y) : "r"(addr));
++    return r;
++}
++
++__device__ __forceinline__ void sts128(std::uint32_t addr, uint4 v) {
++    asm volatile("st.shared.v4.u32 [%0], {%1,%2,%3,%4};" ::"r"(addr), "r"(v.x), "r"(v.y), "r"(v.z),
++                 "r"(v.w));
++}
++
++__device__ __forceinline__ int swiz_k8(int r, int col8) {
++    return col8 ^ ((r & 3) | ((r >> 1) & 4));
++}
++
++template <class Metadata>
++__global__ __launch_bounds__(kThreads, 1) void prefill_kernel(
++    const __nv_bfloat16* query, const int* positions, const int* valid_columns, Metadata metadata,
++    const std::int8_t* keys, const std::int8_t* values, const half* key_scales,
++    const half* value_scales, int tokens, float scale, __nv_bfloat16* out) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ != 700
++    return;
++#endif
++    constexpr int D       = kCausalHeadDim;
++    constexpr int group   = 6;
++    constexpr int heads   = 24;
++    constexpr int kvheads = 4;
++    constexpr float Log2E = 1.4426950408889634074f;
++
++    const float scale_l2 = scale * Log2E;
++
++    extern __shared__ __align__(16) unsigned char shared[];
++    half* qs_h                  = reinterpret_cast<half*>(shared);
++    const std::uint32_t qs_base = smem_u32(shared);
++    const std::uint32_t ks_base = qs_base + kRows * D * 2; // +64 KB, 32 KB overlay for K and V
++
++    const int tid  = static_cast<int>(threadIdx.x);
++    const int warp = tid >> 5;
++    const int lane = tid & 31;
++    const int head = static_cast<int>(blockIdx.y);
++    // Schedule the longest causal rows first; positions still determine every mask.
++    const int row0  = (static_cast<int>(gridDim.x) - 1 - static_cast<int>(blockIdx.x)) * kRows;
++    const int valid = valid_columns ? min(tokens, max(0, valid_columns[0])) : tokens;
++    const int rows  = tokens * group;
++
++    const auto q_index = [&](int row, int d) {
++        return (std::int64_t(row / group) * heads + head * group + row % group) * D + d;
++    };
++    const auto pos_for = [&](int r) {
++        return (r < rows && r / group < valid) ? positions[r / group] : -1;
++    };
++
++    // Each warp stages its own 16 query rows into XOR-swizzled FP16 shared memory.
++    for (int i = 0; i < 16; ++i) {
++        const int r     = warp * 16 + i;
++        const int row   = row0 + r;
++        const bool live = row < rows && row / group < valid;
++        float q[8];
++#pragma unroll
++        for (int j = 0; j < 8; ++j)
++            q[j] = live ? __bfloat162float(query[q_index(row, lane + 32 * j)]) : 0.f;
++        normalized_hadamard_d256_inplace(q, lane);
++#pragma unroll
++        for (int j = 0; j < 8; ++j) {
++            const int col8 = (lane >> 3) + 4 * j;
++            qs_h[r * D + swiz_k8(r & 7, col8) * 8 + (lane & 7)] =
++                __float2half_rn(fminf(fmaxf(q[j], -65504.f), 65504.f));
++        }
++    }
++
++    int window = 0;
++    for (int t = row0 / group; t <= min(row0 + kRows - 1, rows - 1) / group; ++t)
++        if (t < valid) window = max(window, positions[t] + 1);
++
++    const int qp       = (lane >> 2) & 3;
++    const int h        = lane >> 4;
++    const int t        = lane & 3;
++    const int a_row    = t + 4 * h;
++    const int lane_row = (lane & 1) + 4 * h;
++    const int base_row = row0 + warp * 16 + lane_row;
++
++    int min_pos, max_pos;
++    {
++        const int pa0 = pos_for(base_row);
++        const int pb0 = pos_for(base_row + 2);
++        const int pa1 = pos_for(base_row + 8);
++        const int pb1 = pos_for(base_row + 10);
++        min_pos       = min(min(pa0, pb0), min(pa1, pb1));
++        max_pos       = max(max(pa0, pb0), max(pa1, pb1));
++#pragma unroll
++        for (int step = 16; step; step >>= 1) {
++            min_pos = min(min_pos, __shfl_xor_sync(0xffffffffu, min_pos, step));
++            max_pos = max(max_pos, __shfl_xor_sync(0xffffffffu, max_pos, step));
++        }
++    }
++
++    const std::uint32_t qr0_base = qs_base + (warp * 16 + a_row) * D * 2;
++    const std::uint32_t q_swiz_xor =
++        static_cast<std::uint32_t>((a_row & 3) | ((a_row >> 1) & 4)) * 16u;
++    const int k_local           = qp * 8 + t + 4 * h;
++    const std::uint32_t k0_base = ks_base + k_local * D * 2;
++    const std::uint32_t k_swiz_xor =
++        static_cast<std::uint32_t>((k_local & 3) | ((k_local >> 1) & 4)) * 16u;
++
++    const int v_sub               = (2 * qp + h) ^ (t & 1);
++    const int v_flip              = (t & 2) ? 8 : 0;
++    const std::uint32_t v_base_ev = ks_base + (t * D + (v_sub + v_flip) * 4) * 2;
++    const std::uint32_t v_base_od = ks_base + (t * D + (v_sub + (8 - v_flip)) * 4) * 2;
++
++    float m_a[2] = {-INFINITY, -INFINITY};
++    float m_b[2] = {-INFINITY, -INFINITY};
++    float l_a[2] = {0.f, 0.f};
++    float l_b[2] = {0.f, 0.f};
++    float acc[2][8][8];
++#pragma unroll
++    for (int m = 0; m < 2; ++m)
++#pragma unroll
++        for (int n = 0; n < 8; ++n)
++#pragma unroll
++            for (int i = 0; i < 8; ++i) acc[m][n][i] = 0.f;
++
++    const int load_r     = tid >> 3;
++    const int load_c     = tid & 7;
++    const auto* table    = metadata.block_table();
++    const auto load_tile = [&](const std::int8_t* base, const half* scales, int k0, int it,
++                               uint4(&dst)[4]) {
++        const int k = k0 + it * 32 + load_r;
++        if (k >= window) {
++#pragma unroll
++            for (int i = 0; i < 4; ++i) dst[i] = {};
++            return;
++        }
++        const auto row = paged_kv_element_offset<1, kvheads>(table, head, k, 0);
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            const uint2 codes =
++                __ldg(reinterpret_cast<const uint2*>(base + row * D) + i * 8 + load_c);
++            const half2 s = __half2half2(scales[row * 4 + i]);
++            sm70_attention::int8x4_to_f16x2(codes.x, s, dst[i].x, dst[i].y);
++            sm70_attention::int8x4_to_f16x2(codes.y, s, dst[i].z, dst[i].w);
++        }
++    };
++    const auto store_k_half = [&](int it, const uint4(&src)[4]) {
++        const int r                 = it * 32 + load_r;
++        const std::uint32_t row_adr = ks_base + r * D * 2;
++        const std::uint32_t sw      = static_cast<std::uint32_t>((r & 3) | ((r >> 1) & 4)) * 16u;
++#pragma unroll
++        for (int i = 0; i < 4; ++i)
++            sts128(row_adr + ((static_cast<std::uint32_t>(i * 8 + load_c) * 16u) ^ sw), src[i]);
++    };
++    const auto store_v_half = [&](int it, const uint4(&src)[4]) {
++        const int r                 = it * 32 + load_r;
++        const std::uint32_t row_adr = ks_base + r * D * 2;
++        const std::uint32_t sw_u4   = (r & 2) ? 64u : 0u;
++        const bool odd_r            = (r & 1) != 0;
++#pragma unroll
++        for (int i = 0; i < 4; ++i) {
++            const std::uint32_t c0 = static_cast<std::uint32_t>(i * 8 + load_c) * 16u;
++            const uint4 v          = src[i];
++            const uint4 vs         = odd_r ? make_uint4(v.z, v.w, v.x, v.y) : v;
++            sts128(row_adr + (c0 ^ sw_u4), vs);
++        }
++    };
++
++    uint4 buf0[4], buf1[4];
++    if (window > 0) {
++        load_tile(keys, key_scales, 0, 0, buf0);
++        load_tile(keys, key_scales, 0, 1, buf1);
++    }
++
++    for (int k0 = 0; k0 < window; k0 += kBc) {
++        store_k_half(0, buf0);
++        store_k_half(1, buf1);
++        __syncthreads();
++        load_tile(values, value_scales, k0, 0, buf0);
++        load_tile(values, value_scales, k0, 1, buf1);
++
++        unsigned p_reg[2][2][4];
++        if (max_pos >= k0) {
++            float s[2][2][8];
++#pragma unroll
++            for (int m = 0; m < 2; ++m)
++#pragma unroll
++                for (int pi = 0; pi < 2; ++pi)
++#pragma unroll
++                    for (int i = 0; i < 8; ++i) s[m][pi][i] = 0.f;
++
++            // S = Q K^T: constant-stride addressing over sub=0..7, b=0..3 (+0/+128/+256/+384).
++#pragma unroll 2
++            for (int sub = 0; sub < 8; ++sub) {
++                const std::uint32_t q_off = (static_cast<std::uint32_t>(sub) * 16u) ^ q_swiz_xor;
++                const std::uint32_t k_off = (static_cast<std::uint32_t>(sub) * 16u) ^ k_swiz_xor;
++                const std::uint32_t qa0   = qr0_base + q_off;
++                const std::uint32_t qa1   = qr0_base + 8 * D * 2 + q_off;
++                const std::uint32_t ka0   = k0_base + k_off;
++                const std::uint32_t ka1   = k0_base + 32 * D * 2 + k_off;
++#pragma unroll
++                for (int b = 0; b < 4; ++b) {
++                    const std::uint32_t d = static_cast<std::uint32_t>(b) * 128u;
++                    const uint4 q0        = lds128(qa0 + d);
++                    const uint4 q1        = lds128(qa1 + d);
++                    const uint4 k0v       = lds128(ka0 + d);
++                    const uint4 k1v       = lds128(ka1 + d);
++                    sm70_attention::hmma<false>(s[0][0], q0.x, q0.y, k0v.x, k0v.y);
++                    sm70_attention::hmma<false>(s[1][0], q1.x, q1.y, k0v.x, k0v.y);
++                    sm70_attention::hmma<false>(s[0][1], q0.x, q0.y, k1v.x, k1v.y);
++                    sm70_attention::hmma<false>(s[1][1], q1.x, q1.y, k1v.x, k1v.y);
++
++                    sm70_attention::hmma<false>(s[0][0], q0.z, q0.w, k0v.z, k0v.w);
++                    sm70_attention::hmma<false>(s[1][0], q1.z, q1.w, k0v.z, k0v.w);
++                    sm70_attention::hmma<false>(s[0][1], q0.z, q0.w, k1v.z, k1v.w);
++                    sm70_attention::hmma<false>(s[1][1], q1.z, q1.w, k1v.z, k1v.w);
++                }
++            }
++
++            const bool all_valid = (scale > 0.f) && (min_pos >= 0) && (k0 + kBc - 1 <= min_pos) &&
++                                   (k0 + kBc <= window);
++            if (all_valid) {
++#pragma unroll
++                for (int m = 0; m < 2; ++m) {
++                    float bm_a = -INFINITY, bm_b = -INFINITY;
++#pragma unroll
++                    for (int pi = 0; pi < 2; ++pi)
++#pragma unroll
++                        for (int i = 0; i < 8; ++i)
++                            if (i & 2)
++                                bm_b = fmaxf(bm_b, s[m][pi][i]);
++                            else
++                                bm_a = fmaxf(bm_a, s[m][pi][i]);
++#pragma unroll
++                    for (int mask = 2; mask <= 8; mask <<= 1) {
++                        bm_a = fmaxf(bm_a, __shfl_xor_sync(0xffffffffu, bm_a, mask));
++                        bm_b = fmaxf(bm_b, __shfl_xor_sync(0xffffffffu, bm_b, mask));
++                    }
++                    bm_a *= scale_l2;
++                    bm_b *= scale_l2;
++                    const float nm_a    = fmaxf(m_a[m], bm_a);
++                    const float nm_b    = fmaxf(m_b[m], bm_b);
++                    const float alpha_a = m_a[m] == -INFINITY ? 0.f : exp2_approx(m_a[m] - nm_a);
++                    const float alpha_b = m_b[m] == -INFINITY ? 0.f : exp2_approx(m_b[m] - nm_b);
++                    float bl_a = 0.f, bl_b = 0.f;
++#pragma unroll
++                    for (int pi = 0; pi < 2; ++pi) {
++#pragma unroll
++                        for (int g = 0; g < 4; ++g) {
++                            const int i        = g * 2;
++                            const bool upper   = (g & 1) != 0;
++                            const float neg_nm = upper ? -nm_b : -nm_a;
++                            const float p0     = exp2_approx(fmaf(s[m][pi][i], scale_l2, neg_nm));
++                            const float p1 = exp2_approx(fmaf(s[m][pi][i + 1], scale_l2, neg_nm));
++                            if (upper)
++                                bl_b += p0 + p1;
++                            else
++                                bl_a += p0 + p1;
++                            const half2 h2  = __floats2half2_rn(p0, p1);
++                            p_reg[m][pi][g] = *reinterpret_cast<const unsigned*>(&h2);
++                        }
++                    }
++#pragma unroll
++                    for (int mask = 2; mask <= 8; mask <<= 1) {
++                        bl_a += __shfl_xor_sync(0xffffffffu, bl_a, mask);
++                        bl_b += __shfl_xor_sync(0xffffffffu, bl_b, mask);
++                    }
++                    l_a[m] = l_a[m] * alpha_a + bl_a;
++                    l_b[m] = l_b[m] * alpha_b + bl_b;
++                    m_a[m] = nm_a;
++                    m_b[m] = nm_b;
++#pragma unroll
++                    for (int n = 0; n < 8; ++n)
++#pragma unroll
++                        for (int i = 0; i < 8; ++i) acc[m][n][i] *= (i & 2) ? alpha_b : alpha_a;
++                }
++            } else {
++#pragma unroll
++                for (int m = 0; m < 2; ++m) {
++                    const int ra = base_row + m * 8;
++                    const int rb = ra + 2;
++                    const int pa = pos_for(ra);
++                    const int pb = pos_for(rb);
++                    float bm_a = -INFINITY, bm_b = -INFINITY;
++#pragma unroll
++                    for (int pi = 0; pi < 2; ++pi)
++#pragma unroll
++                        for (int i = 0; i < 8; ++i) {
++                            const int ky = k0 + pi * 32 + qp * 8 + (i & 4) + (lane & 2) + (i & 1);
++                            const bool upper = (i & 2) != 0;
++                            const int qabs   = upper ? pb : pa;
++                            const bool keep  = qabs >= 0 && ky < window && ky <= qabs;
++                            s[m][pi][i]      = keep ? s[m][pi][i] * scale_l2 : -INFINITY;
++                            if (upper)
++                                bm_b = fmaxf(bm_b, s[m][pi][i]);
++                            else
++                                bm_a = fmaxf(bm_a, s[m][pi][i]);
++                        }
++#pragma unroll
++                    for (int mask = 2; mask <= 8; mask <<= 1) {
++                        bm_a = fmaxf(bm_a, __shfl_xor_sync(0xffffffffu, bm_a, mask));
++                        bm_b = fmaxf(bm_b, __shfl_xor_sync(0xffffffffu, bm_b, mask));
++                    }
++                    const float nm_a    = fmaxf(m_a[m], bm_a);
++                    const float nm_b    = fmaxf(m_b[m], bm_b);
++                    const float alpha_a = m_a[m] == -INFINITY ? 0.f : exp2_approx(m_a[m] - nm_a);
++                    const float alpha_b = m_b[m] == -INFINITY ? 0.f : exp2_approx(m_b[m] - nm_b);
++                    float bl_a = 0.f, bl_b = 0.f;
++#pragma unroll
++                    for (int pi = 0; pi < 2; ++pi) {
++#pragma unroll
++                        for (int g = 0; g < 4; ++g) {
++                            const int i      = g * 2;
++                            const bool upper = (g & 1) != 0;
++                            const float nm   = upper ? nm_b : nm_a;
++                            const float p0   = (nm > -INFINITY && s[m][pi][i] > -INFINITY)
++                                                   ? exp2_approx(s[m][pi][i] - nm)
++                                                   : 0.f;
++                            const float p1   = (nm > -INFINITY && s[m][pi][i + 1] > -INFINITY)
++                                                   ? exp2_approx(s[m][pi][i + 1] - nm)
++                                                   : 0.f;
++                            if (upper)
++                                bl_b += p0 + p1;
++                            else
++                                bl_a += p0 + p1;
++                            const half2 h2  = __floats2half2_rn(p0, p1);
++                            p_reg[m][pi][g] = *reinterpret_cast<const unsigned*>(&h2);
++                        }
++                    }
++#pragma unroll
++                    for (int mask = 2; mask <= 8; mask <<= 1) {
++                        bl_a += __shfl_xor_sync(0xffffffffu, bl_a, mask);
++                        bl_b += __shfl_xor_sync(0xffffffffu, bl_b, mask);
++                    }
++                    l_a[m] = l_a[m] * alpha_a + bl_a;
++                    l_b[m] = l_b[m] * alpha_b + bl_b;
++                    m_a[m] = nm_a;
++                    m_b[m] = nm_b;
++#pragma unroll
++                    for (int n = 0; n < 8; ++n)
++#pragma unroll
++                        for (int i = 0; i < 8; ++i) acc[m][n][i] *= (i & 2) ? alpha_b : alpha_a;
++                }
++            }
++        }
++
++        __syncthreads();
++        store_v_half(0, buf0);
++        store_v_half(1, buf1);
++        __syncthreads();
++        if (k0 + kBc < window) {
++            load_tile(keys, key_scales, k0 + kBc, 0, buf0);
++            load_tile(keys, key_scales, k0 + kBc, 1, buf1);
++        }
++
++        if (max_pos >= k0) {
++#pragma unroll
++            for (int pi = 0; pi < 2; ++pi) {
++#pragma unroll 2
++                for (int step = 0; step < 8; ++step) {
++                    const int src_x  = (lane & 0x11) | ((step >> 1) << 2);
++                    const int src_y  = src_x | 2;
++                    const int lo_idx = (step & 1) ? 2 : 0;
++                    const int hi_idx = lo_idx + 1;
++
++                    const unsigned x0l = __shfl_sync(0xffffffffu, p_reg[0][pi][lo_idx], src_x);
++                    const unsigned x0h = __shfl_sync(0xffffffffu, p_reg[0][pi][hi_idx], src_x);
++                    const unsigned y0l = __shfl_sync(0xffffffffu, p_reg[0][pi][lo_idx], src_y);
++                    const unsigned y0h = __shfl_sync(0xffffffffu, p_reg[0][pi][hi_idx], src_y);
++                    const unsigned p0x = (lane & 2) ? x0h : x0l;
++                    const unsigned p0y = (lane & 2) ? y0h : y0l;
++
++                    const unsigned x1l = __shfl_sync(0xffffffffu, p_reg[1][pi][lo_idx], src_x);
++                    const unsigned x1h = __shfl_sync(0xffffffffu, p_reg[1][pi][hi_idx], src_x);
++                    const unsigned y1l = __shfl_sync(0xffffffffu, p_reg[1][pi][lo_idx], src_y);
++                    const unsigned y1h = __shfl_sync(0xffffffffu, p_reg[1][pi][hi_idx], src_y);
++                    const unsigned p1x = (lane & 2) ? x1h : x1l;
++                    const unsigned p1y = (lane & 2) ? y1h : y1l;
++
++                    const std::uint32_t row_off =
++                        static_cast<std::uint32_t>((pi * 32 + 4 * step) * D * 2);
++                    const std::uint32_t ve = v_base_ev + row_off;
++                    const std::uint32_t vo = v_base_od + row_off;
++
++                    uint2 va = lds64(ve + 0);
++                    uint2 vb = lds64(vo + 0);
++                    sm70_attention::hmma<true>(acc[0][0], p0x, p0y, va.x, va.y);
++                    sm70_attention::hmma<true>(acc[1][0], p1x, p1y, va.x, va.y);
++                    va = lds64(ve + 128);
++                    sm70_attention::hmma<true>(acc[0][1], p0x, p0y, vb.x, vb.y);
++                    sm70_attention::hmma<true>(acc[1][1], p1x, p1y, vb.x, vb.y);
++                    vb = lds64(vo + 128);
++                    sm70_attention::hmma<true>(acc[0][2], p0x, p0y, va.x, va.y);
++                    sm70_attention::hmma<true>(acc[1][2], p1x, p1y, va.x, va.y);
++                    va = lds64(ve + 256);
++                    sm70_attention::hmma<true>(acc[0][3], p0x, p0y, vb.x, vb.y);
++                    sm70_attention::hmma<true>(acc[1][3], p1x, p1y, vb.x, vb.y);
++                    vb = lds64(vo + 256);
++                    sm70_attention::hmma<true>(acc[0][4], p0x, p0y, va.x, va.y);
++                    sm70_attention::hmma<true>(acc[1][4], p1x, p1y, va.x, va.y);
++                    va = lds64(ve + 384);
++                    sm70_attention::hmma<true>(acc[0][5], p0x, p0y, vb.x, vb.y);
++                    sm70_attention::hmma<true>(acc[1][5], p1x, p1y, vb.x, vb.y);
++                    vb = lds64(vo + 384);
++                    sm70_attention::hmma<true>(acc[0][6], p0x, p0y, va.x, va.y);
++                    sm70_attention::hmma<true>(acc[1][6], p1x, p1y, va.x, va.y);
++                    sm70_attention::hmma<true>(acc[0][7], p0x, p0y, vb.x, vb.y);
++                    sm70_attention::hmma<true>(acc[1][7], p1x, p1y, vb.x, vb.y);
++                }
++            }
++        }
++        __syncthreads();
++    }
++
++#pragma unroll
++    for (int m = 0; m < 2; ++m) {
++        const float inv_a = l_a[m] > 0.f ? 1.f / l_a[m] : 0.f;
++        const float inv_b = l_b[m] > 0.f ? 1.f / l_b[m] : 0.f;
++        const int ra      = base_row + m * 8;
++        const int rb      = ra + 2;
++#pragma unroll
++        for (int n = 0; n < 8; ++n)
++#pragma unroll
++            for (int i = 0; i < 8; i += 2) {
++                const int row = (i & 2) ? rb : ra;
++                if (row >= rows) continue;
++                const bool live = row / group < valid;
++                const int d     = 32 * n + 8 * qp + (i & 4) + (lane & 2);
++                const float inv = (i & 2) ? inv_b : inv_a;
++                *reinterpret_cast<__nv_bfloat162*>(out + q_index(row, d)) = __floats2bfloat162_rn(
++                    live ? acc[m][n][i] * inv : 0.f, live ? acc[m][n][i + 1] * inv : 0.f);
++            }
++    }
++}
++
++} // namespace ninfer::ops::detail::volta_prefill
+diff --git a/src/ops/softmax_attention/dense/causal_cache/sm70/prompt.cu b/src/ops/softmax_attention/dense/causal_cache/sm70/prompt.cu
+index 7429ae6ec592ed977a0b257bac4785f61d28ebde..a3932bbea8c07496729bbc6dee015b28e0562f30 100644
+--- a/src/ops/softmax_attention/dense/causal_cache/sm70/prompt.cu
++++ b/src/ops/softmax_attention/dense/causal_cache/sm70/prompt.cu
+@@ -1,6 +1,8 @@
+ #include "ops/softmax_attention/dense/causal_cache/sm70/prompt.h"
++#include "ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh"
+ 
+ #include "core/device_launch.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "ops/common/device_tier.h"
+ #include "ops/kernel/paged_kv_address.cuh"
+ #include "ops/kv_cache/e8_root_codec.cuh"
+@@ -589,6 +591,24 @@ void launch(const Tensor& q, const Tensor& positions, const std::int32_t* valid_
+         throw std::invalid_argument("causal_attention_prompt_sm70: unsupported geometry");
+     }
+     const std::int32_t rows = tokens * (q_heads / kv_heads);
++    if constexpr (!Partial) {
++        if (current_device_volta() && current_device_compute_capability(0) == 70 &&
++            cache.storage == KvCacheStorage::Int8Group64 &&
++            q_heads == 24 && kv_heads == 4 && tokens >= 128) {
++            auto kernel = volta_prefill::prefill_kernel<Metadata>;
++            raise_dynamic_shared_memory(kernel, volta_prefill::kSharedBytes);
++            kernel<<<dim3((rows + volta_prefill::kRows - 1) / volta_prefill::kRows, kv_heads),
++                     volta_prefill::kThreads, volta_prefill::kSharedBytes, stream>>>(
++                static_cast<const __nv_bfloat16*>(q.data), static_cast<const int*>(positions.data),
++                valid_columns, metadata, static_cast<const std::int8_t*>(cache.k_pages.data),
++                static_cast<const std::int8_t*>(cache.v_pages.data),
++                static_cast<const __half*>(cache.k_scale_pages.data),
++                static_cast<const __half*>(cache.v_scale_pages.data), tokens, scale,
++                static_cast<__nv_bfloat16*>(out->data));
++            CUDA_CHECK(cudaGetLastError());
++            return;
++        }
++    }
+     with_shape_set([&]<bool TuringShapes>() {
+         using Shape = PromptShape<TuringShapes>;
+         const dim3 grid(static_cast<unsigned>((rows + Shape::kRows - 1) / Shape::kRows),
+diff --git a/src/ops/sparse_attention/sparse_attention.cu b/src/ops/sparse_attention/sparse_attention.cu
+index c6618bedc0a36b75dca74f4b260ce4beef37760a..6c74369722d428a0b42f33d555897c515a59d216 100644
+--- a/src/ops/sparse_attention/sparse_attention.cu
++++ b/src/ops/sparse_attention/sparse_attention.cu
+@@ -17,6 +17,7 @@
+ #include "ninfer/ops/kv_stream.h"
+ 
+ #include "core/device_launch.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "core/layout.h"
+ #include "core/paged_kv_storage.h"
+ #include "core/pdl_arch.cuh"
+@@ -32,6 +33,7 @@
+ #include "ops/kv_cache/int8_g64_codec.cuh"
+ #include "ops/kv_cache/nvfp4_group16_codec.cuh"
+ #include "ops/sparse_attention/split.h"
++#include "ops/sparse_attention/volta.h"
+ 
+ #include <cuda_bf16.h>
+ #include <cuda_fp16.h>
+@@ -1222,6 +1224,14 @@ void sparse_softmax_attention(const Tensor& q, const Tensor& first_position, con
+                           .k_scale = layout.key.has_scale() ? cache.k_scale_pages.data : nullptr,
+                           .v_scale = layout.value.has_scale() ? cache.v_scale_pages.data : nullptr,
+                           .heads   = heads};
++    if (tokens >= 64 && !streamed && group == 8 && heads == 2 &&
++        cache.storage == KvCacheStorage::Fp8E4M3Row256 && current_device_volta() &&
++        detail::current_device_compute_capability(0) == 70) {
++        detail::sparse_attention_volta_fp8(q_p, first_p, select_p, counts_p, planes.k, planes.v,
++                                          planes.k_scale, planes.v_scale, table_p, scale, tokens,
++                                          out_p, stream);
++        return;
++    }
+     auto scope       = workspace.scope();
+     float* partial_p = nullptr;
+     if (tokens <= kSplitTokens) {
+diff --git a/src/ops/sparse_attention/volta.cu b/src/ops/sparse_attention/volta.cu
+new file mode 100644
+index 0000000000000000000000000000000000000000..397dce24462c05af48f9acc6cb61486a3f0db076
+--- /dev/null
++++ b/src/ops/sparse_attention/volta.cu
+@@ -0,0 +1,191 @@
++// Port of the unsplit Q16/KV2 Volta HMMA route from drcain1/ninfer-volta ccad49ba,
++// softmax_attention/qsa/sparse_gqa/v100/volta_hmma_q16.cu. Page and scale addressing
++// follow ninfer-all's FP8 row codec. Selected IDs are local to each query.
++#include "ops/sparse_attention/volta.h"
++
++#include "core/device_launch.h"
++#include "ops/kernel/paged_kv_address.cuh"
++#include "ops/kv_cache/fp8_e4m3_row_codec.cuh"
++#include "ops/kv_cache/hadamard_d256.cuh"
++#include "ops/softmax_attention/dense/causal_cache/sm70/small_t_common.cuh"
++
++namespace ninfer::ops::detail {
++namespace {
++constexpr int kThreads = 128;
++constexpr int kTile    = 32;
++constexpr int kDim     = 256;
++
++__device__ constexpr int swizzle(int row, int d) { return d ^ ((row & 7) << 3); }
++
++__global__ __launch_bounds__(kThreads) void sparse_volta_q16(
++    const __nv_bfloat16* query, const int* first, const int* ids, const int* counts,
++    const std::uint8_t* keys, const std::uint8_t* values, const half* ks, const half* vs,
++    const int* table, float scale, __nv_bfloat16* out) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ != 700
++    return;
++#endif
++    const int token = blockIdx.x, head = blockIdx.y;
++    const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
++    const int qp = (lane >> 2) & 3, r = (lane & 3) + 4 * (lane >> 4);
++    const int m0 = 4 * (lane >> 4) + (lane & 1), m1 = m0 + 2;
++    const int position = *first + token;
++    const int count = counts[token], tail = (position + 1) / 4 * 4;
++    const int end                = 4 * count + (position + 1 - tail);
++    const std::int64_t first_row = (std::int64_t(token) * 16 + head * 8) * kDim;
++
++    __shared__ __align__(16) half q[8][kDim];
++    __shared__ __align__(16) half tile[kDim * (kTile + 8)];
++    __shared__ __align__(16) half prob[8][kTile + 8];
++    __shared__ std::int64_t rows[kTile];
++    __shared__ float qscale[8];
++    for (int h = warp; h < 8; h += kThreads / 32) {
++        float v[8];
++#pragma unroll
++        for (int i = 0; i < 8; ++i)
++            v[i] = __bfloat162float(query[first_row + h * kDim + lane + i * 32]);
++        normalized_hadamard_d256_inplace(v, lane);
++        float peak = 0.f;
++#pragma unroll
++        for (float x : v) peak = fmaxf(peak, fabsf(x));
++#pragma unroll
++        for (int bit = 16; bit; bit >>= 1)
++            peak = fmaxf(peak, __shfl_xor_sync(0xffffffffu, peak, bit));
++        int shift = peak > 0.f ? max(-120, min(120, 8 - ilogbf(peak))) : 0;
++        if (lane == 0) qscale[h] = ldexpf(1.f, -shift);
++#pragma unroll
++        for (int i = 0; i < 8; ++i)
++            q[h][swizzle(h, lane + i * 32)] = __float2half_rn(ldexpf(v[i], shift));
++    }
++
++    float acc[8][8]{};
++    float maximum[2]{-CUDART_INF_F, -CUDART_INF_F}, sum[2]{};
++    const float scale_log2 = scale * 1.4426950408889634f;
++
++    for (int k0 = 0; k0 < end; k0 += kTile) {
++        if (threadIdx.x < kTile) {
++            int i = k0 + threadIdx.x;
++            if (i < end) {
++                const int pos = i < 4 * count ? ids[std::int64_t(token) * 512 + i / 4] * 4 + i % 4
++                                              : tail + (i - 4 * count);
++                rows[threadIdx.x] = paged_kv_element_offset<1, 2>(table, head, pos, 0);
++            } else
++                rows[threadIdx.x] = -1;
++        }
++        __syncthreads();
++        for (int i = threadIdx.x; i < kTile * 32; i += kThreads) {
++            const int kr = i >> 5, d = (i & 31) * 8;
++            const auto row = rows[kr];
++            const int4 v   = row < 0 ? make_int4(0, 0, 0, 0)
++                                     : kv_cache_fp8_dequant_f16x8(keys + row * kDim + d, ks[row]);
++            *reinterpret_cast<int4*>(tile + kr * kDim + swizzle(kr, d)) = v;
++        }
++        __syncthreads();
++
++        float alpha[2]{};
++        if (warp == 0) {
++            float score[8]{};
++#pragma unroll 4
++            for (int d = 0; d < kDim; d += 8) {
++                const uint4 qv = *reinterpret_cast<const uint4*>(&q[r][swizzle(r, d)]);
++                const int kr   = qp * 8 + r;
++                const uint4 kv = *reinterpret_cast<const uint4*>(tile + kr * kDim + swizzle(kr, d));
++                sm70_attention::hmma<false>(score, qv.x, qv.y, kv.x, kv.y);
++                sm70_attention::hmma<false>(score, qv.z, qv.w, kv.z, kv.w);
++            }
++            float highest[2]{-CUDART_INF_F, -CUDART_INF_F};
++#pragma unroll
++            for (int i = 0; i < 8; ++i) {
++                const int h   = (i >> 1) & 1;
++                const int col = qp * 8 + (lane & 2) + (i & 5);
++                score[i]      = k0 + col < end ? score[i] * qscale[h ? m1 : m0] : -CUDART_INF_F;
++                highest[h]    = fmaxf(highest[h], score[i]);
++            }
++#pragma unroll
++            for (int h = 0; h < 2; ++h) {
++#pragma unroll
++                for (int bit = 2; bit <= 8; bit *= 2)
++                    highest[h] = fmaxf(highest[h], __shfl_xor_sync(0xffffffffu, highest[h], bit));
++                float next = fmaxf(maximum[h], highest[h]);
++                alpha[h]   = exp2f((maximum[h] - next) * scale_log2);
++                maximum[h] = next;
++                sum[h] *= alpha[h];
++            }
++#pragma unroll
++            for (int i = 0; i < 8; ++i) {
++                const int h            = (i >> 1) & 1;
++                const int col          = qp * 8 + (lane & 2) + (i & 5);
++                const float p          = exp2f((score[i] - maximum[h]) * scale_log2);
++                prob[h ? m1 : m0][col] = __float2half_rn(p);
++                sum[h] += p;
++            }
++        }
++        __syncthreads();
++        // Transpose each pair of rows on store, preserving the donor's padded, XOR-swizzled V tile.
++        for (int i = threadIdx.x; i < kTile / 2 * 32; i += kThreads) {
++            const int kr = (i >> 5) * 2, d = (i & 31) * 8;
++            const auto a = rows[kr], b = rows[kr + 1];
++            const int4 lo = a < 0 ? make_int4(0, 0, 0, 0)
++                                  : kv_cache_fp8_dequant_f16x8(values + a * kDim + d, vs[a]);
++            const int4 hi = b < 0 ? make_int4(0, 0, 0, 0)
++                                  : kv_cache_fp8_dequant_f16x8(values + b * kDim + d, vs[b]);
++            const int pk  = kr ^ (((d >> 4) & 3) << 3);
++#pragma unroll
++            for (int j = 0; j < 8; ++j) {
++                const half2 pair = __halves2half2(reinterpret_cast<const half*>(&lo)[j],
++                                                  reinterpret_cast<const half*>(&hi)[j]);
++                *reinterpret_cast<half2*>(tile + (d + j) * (kTile + 8) + pk) = pair;
++            }
++        }
++        __syncthreads();
++        if (warp == 0) {
++#pragma unroll
++            for (int dt = 0; dt < 8; ++dt) {
++#pragma unroll
++                for (int i = 0; i < 8; ++i) acc[dt][i] *= alpha[(i >> 1) & 1];
++            }
++#pragma unroll
++            for (int k = 0; k < kTile; k += 8) {
++                const uint4 p = *reinterpret_cast<const uint4*>(&prob[r][k]);
++#pragma unroll
++                for (int dt = 0; dt < 8; ++dt) {
++                    int d         = dt * 32 + qp * 8 + r;
++                    const int pk  = k ^ (((d >> 4) & 3) << 3);
++                    const uint4 v = *reinterpret_cast<const uint4*>(tile + d * (kTile + 8) + pk);
++                    sm70_attention::hmma<false>(acc[dt], p.x, p.y, v.x, v.y);
++                    sm70_attention::hmma<false>(acc[dt], p.z, p.w, v.z, v.w);
++                }
++            }
++        }
++        __syncthreads();
++    }
++    if (warp != 0) return;
++#pragma unroll
++    for (int h = 0; h < 2; ++h) {
++#pragma unroll
++        for (int bit = 2; bit <= 8; bit *= 2) sum[h] += __shfl_xor_sync(0xffffffffu, sum[h], bit);
++    }
++#pragma unroll
++    for (int dt = 0; dt < 8; ++dt) {
++#pragma unroll
++        for (int i = 0; i < 8; i += 2) {
++            const int h = (i >> 1) & 1, d = dt * 32 + qp * 8 + (lane & 2) + (i & 4);
++            const float inv = sum[h] > 0 ? 1.f / sum[h] : 0.f;
++            *reinterpret_cast<__nv_bfloat162*>(out + first_row + (h ? m1 : m0) * kDim + d) =
++                __floats2bfloat162_rn(acc[dt][i] * inv, acc[dt][i + 1] * inv);
++        }
++    }
++}
++} // namespace
++
++void sparse_attention_volta_fp8(const __nv_bfloat16* query, const int* first, const int* selected,
++                                const int* counts, const void* keys, const void* values,
++                                const void* key_scales, const void* value_scales,
++                                const std::int32_t* table, float scale, int tokens,
++                                __nv_bfloat16* out, cudaStream_t stream) {
++    sparse_volta_q16<<<dim3(tokens, 2), kThreads, 0, stream>>>(
++        query, first, selected, counts, static_cast<const std::uint8_t*>(keys),
++        static_cast<const std::uint8_t*>(values), static_cast<const half*>(key_scales),
++        static_cast<const half*>(value_scales), table, scale, out);
++    CUDA_CHECK(cudaGetLastError());
++}
++} // namespace ninfer::ops::detail
+diff --git a/src/ops/sparse_attention/volta.h b/src/ops/sparse_attention/volta.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..32a49c185190300023d61356cf96d88d3ed8b8a2
+--- /dev/null
++++ b/src/ops/sparse_attention/volta.h
+@@ -0,0 +1,13 @@
++#pragma once
++
++#include <cuda_bf16.h>
++#include <cuda_runtime.h>
++#include <cstdint>
++
++namespace ninfer::ops::detail {
++void sparse_attention_volta_fp8(const __nv_bfloat16* query, const int* first, const int* selected,
++                                const int* counts, const void* keys, const void* values,
++                                const void* key_scales, const void* value_scales,
++                                const std::int32_t* table, float scale, int tokens,
++                                __nv_bfloat16* out, cudaStream_t stream);
++} // namespace ninfer::ops::detail
+diff --git a/tests/ops/test_sparse_attention.cpp b/tests/ops/test_sparse_attention.cpp
+index 9b95235fa1404e91fcb7467f4b1a99d6dd3494a3..5fffd79004df6e66b46cc7c854312a391afac6d4 100644
+--- a/tests/ops/test_sparse_attention.cpp
++++ b/tests/ops/test_sparse_attention.cpp
+@@ -620,6 +620,8 @@ int main() {
+         failures += run(storage, 2047, 9, 9154u, 2, 4);
+         failures += run(storage, 6001, 8, 9155u, 1, 4);
+     }
++    failures += run(KvCacheStorage::Fp8E4M3Row256, 0, 65, 9170u, 2, 8);
++    failures += run(KvCacheStorage::Fp8E4M3Row256, 2053, 65, 9171u, 2, 8);
+     for (const auto& [kv_heads, group] : {std::pair{2, 8}, std::pair{2, 12}, std::pair{4, 6}}) {
+         for (const int tokens : {1, 2, 3, 5, 8}) {
+             failures += enter(61, tokens, kv_heads, group, 9300u);
+diff --git a/third_party/volta/LICENSE.llama b/third_party/volta/LICENSE.llama
+new file mode 100644
+index 0000000000000000000000000000000000000000..e7dca554bcb802f98408383a864404e3aa4eacca
+--- /dev/null
++++ b/third_party/volta/LICENSE.llama
+@@ -0,0 +1,21 @@
++MIT License
++
++Copyright (c) 2023-2026 The ggml authors
++
++Permission is hereby granted, free of charge, to any person obtaining a copy
++of this software and associated documentation files (the "Software"), to deal
++in the Software without restriction, including without limitation the rights
++to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
++copies of the Software, and to permit persons to whom the Software is
++furnished to do so, subject to the following conditions:
++
++The above copyright notice and this permission notice shall be included in all
++copies or substantial portions of the Software.
++
++THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
++IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
++FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
++AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
++LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
++OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
++SOFTWARE.
+diff --git a/third_party/volta/NOTICE b/third_party/volta/NOTICE
+new file mode 100644
+index 0000000000000000000000000000000000000000..d60a2281a6617859da03b7309ca00249836dde55
+--- /dev/null
++++ b/third_party/volta/NOTICE
+@@ -0,0 +1,13 @@
++Volta kernels adapted from https://github.com/geoffwatts/ninfer-v100
++Revision b37d0dd3e1163b9d802d8bccfa89918bf68d793e.
++Apache License 2.0 (LICENSE). Volta MMA fragment addressing originates in
++llama.cpp, Copyright (c) 2023-2024 The ggml authors, MIT License (LICENSE.llama).
++
++Flash attention and lossless artifact-packing adaptations imported from local
++Infernix revision
++501f2a9ac788cff96d6f34c9e5ab68c349398576, including FP32 PV accumulation.
++
++Native full-width Volta prefill MMA fragment math adapted from local ninfer-all
++revision d0c28d90 (Apache License 2.0), specifically
++src/ops/softmax_attention/dense/causal_cache/small_t_sm70.cuh and prompt_sm70.cu.
++The full-batch gathered-INT8 adapter and scheduling are maintained in this fork.
+
+base-commit: b38f001951f94dfc252dd65b0d1f9b55705c2f54
+-- 
+2.53.0
+
