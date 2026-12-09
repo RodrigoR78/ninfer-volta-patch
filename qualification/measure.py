@@ -27,6 +27,8 @@ LIMIT = 40960
 CHUNK = 2048
 FIX = json.loads(gzip.decompress((HERE/"prompts.json.gz").read_bytes()))
 BASE = "http://127.0.0.1:" + str(PORT)
+OPS = ("gated_delta_net_two_stage","sparse_attention","softmax_attention","linear_nvfp4_a16",
+       "gdn_input_proj","gdn_input_proj_conv_snapshot","hyper_connection")
 
 
 def save(path, value):
@@ -272,6 +274,7 @@ def main():
     p.add_argument("--patched",type=Path,required=True,help="verified patched build directory")
     p.add_argument("--models",nargs="+",choices=["27b","35b"],default=["27b","35b"])
     p.add_argument("--rounds",default=3,type=int)
+    p.add_argument("--ops",nargs="+",choices=OPS,default=OPS)
     p.add_argument("--arms",nargs="+",choices=["stock","patched","volta"],
                    default=["stock","patched","volta"],help="arms to run for profiling, scoring or speed")
     args=p.parse_args()
@@ -280,8 +283,7 @@ def main():
     bins={"stock":args.stock.resolve(),"patched":args.patched.resolve()}
     if args.mode=="tests":
         failed = []
-        for name in ("gated_delta_net_two_stage","sparse_attention","softmax_attention","linear_nvfp4_a16",
-                     "gdn_input_proj","gdn_input_proj_conv_snapshot","hyper_connection"):
+        for name in args.ops:
             exe=bins["patched"]/"qualification"/f"ninfer_{name}_test"
             extra=["--int8-prompt-only"] if "softmax_attention" in exe.name else []
             with (root/(exe.name+".log")).open("w") as log:

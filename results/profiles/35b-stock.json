@@ -1,0 +1,167 @@
+{
+  "request": {
+    "request_sha256": "7da0e80d3cc511a398ca122a2805c5790adbfd74e5197ddf4f36276096833f91",
+    "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+    "prompt_tokens": 8192,
+    "cached": 0,
+    "computed": 8192,
+    "output": 1,
+    "prefill_tps": 2211.884502629578,
+    "ttft_s": 3.706310955021763,
+    "engine_ttft_s": 3.7042128360000004,
+    "decode_tps": 0.0,
+    "wall_s": 3.7065877279965207,
+    "peak_vram_mib": 24854,
+    "path": "root",
+    "text": "#",
+    "generated_ids": null,
+    "arm": "stock",
+    "model": "35b",
+    "round": 1,
+    "depth": 8192,
+    "endpoint": "/v1/completions",
+    "table": "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+    "table_residency": "ram"
+  },
+  "argv": [
+    "/models/ninfer-volta-patch/.work/baseline/apps/ninfer-serve",
+    "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-NVFP4-Abliterated-ninfer-v3.ninfer",
+    "--model-id",
+    "bench",
+    "--host",
+    "127.0.0.1",
+    "--port",
+    "18179",
+    "--max-context",
+    "40960",
+    "--max-concurrency",
+    "1",
+    "--prefill-chunk",
+    "2048",
+    "--spec",
+    "none",
+    "--cuda-graph",
+    "--kv-dtype",
+    "fp8",
+    "--request-log-jsonl",
+    "/models/ninfer-volta-patch/.work/runs/profile35-v1/profile/35b-stock-1/requests.jsonl",
+    "--device-profile-path",
+    "/models/ninfer-volta-patch/.work/runs/profile35-v1/profile/35b-stock-1/profile.json",
+    "--kv-capacity",
+    "40960",
+    "--ngram-table",
+    "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+    "--ngram-residency",
+    "ram",
+    "--kv-resident",
+    "all",
+    "--no-prefix-reuse"
+  ],
+  "cuda_kernel_seconds": 3.681085969,
+  "families": [
+    {
+      "family": "projections and weight preparation",
+      "seconds": 1.264529298,
+      "pct": 34.3520718790363
+    },
+    {
+      "family": "routed experts",
+      "seconds": 0.71316106,
+      "pct": 19.37365945826407
+    },
+    {
+      "family": "sparse attention",
+      "seconds": 0.683036051,
+      "pct": 18.555286585321255
+    },
+    {
+      "family": "other",
+      "seconds": 0.537849644,
+      "pct": 14.611167696963939
+    },
+    {
+      "family": "Gated Delta Net and its projections",
+      "seconds": 0.482266975,
+      "pct": 13.101214670381962
+    },
+    {
+      "family": "n-gram table",
+      "seconds": 0.000242941,
+      "pct": 0.00659971003247167
+    }
+  ],
+  "top": [
+    {
+      "kernel": "void magma_sgemmEx_kernel<float, __nv_bfloat16, float, (bool)1, (bool)0, (int)6, (int)4, (int)6, (int)3, (int)4>(int, int, int, Tensor, int, Tensor, int, Tensor, int, Tensor, int, int, int, const T1 *, const T1 *, T1, T1, int, cublasLtEpilogue_t, int, const void *, long)",
+      "seconds": 0.932870949,
+      "pct": 25.34227553651573,
+      "launches": 800
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::sparse_attention_kernel<(int)8, (bool)0, (ninfer::KvCacheStorage)2, (int)6, (bool)0>(const __nv_bfloat16 *, const int *, const int *, const int *, ninfer::ops::<unnamed>::KvPlanes, const int *, float, __nv_bfloat16 *, float *, int)",
+      "seconds": 0.683036051,
+      "pct": 18.555286585321255,
+      "launches": 40
+    },
+    {
+      "kernel": "void ninfer::ops::gguf::detail::sm70::moe_matrix_kernel<(ggml_type)40, (int)64>(const void *const *, long, int, int, int, const __half *, const float *, const int *, const int *, const int *, const int *, float *)",
+      "seconds": 0.531461737,
+      "pct": 14.437634477316386,
+      "launches": 120
+    },
+    {
+      "kernel": "void ninfer::ops::detail::gated_delta_net::two_stage::<unnamed>::chunk_recurrence_kernel<(int)64>(ninfer::ops::detail::gated_delta_net::two_stage::Arguments, const ninfer::ops::detail::gated_delta_net::two_stage::QkChunk *, const ninfer::ops::detail::gated_delta_net::two_stage::ControlChunk *)",
+      "seconds": 0.444105532,
+      "pct": 12.064524864129844,
+      "launches": 120
+    },
+    {
+      "kernel": "void cutlass::Kernel2<cutlass_70_tensorop_s884gemm_f16_128x128_tn_align8>(T1::Params)",
+      "seconds": 0.30682627,
+      "pct": 8.33521065750475,
+      "launches": 488
+    },
+    {
+      "kernel": "void ninfer::ops::gguf::detail::sm70::moe_matrix_kernel<(ggml_type)8, (int)64>(const void *const *, long, int, int, int, const __half *, const float *, const int *, const int *, const int *, const int *, float *)",
+      "seconds": 0.143817335,
+      "pct": 3.9069268202684566,
+      "launches": 120
+    },
+    {
+      "kernel": "ninfer::ops::<unnamed>::accumulate_fixed_kernel(const float *, const float *, const int *, int, int, long, unsigned long long *, const float *)",
+      "seconds": 0.085561088,
+      "pct": 2.324343650774433,
+      "launches": 80
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::hc_down_kernel<ninfer::ops::<unnamed>::Geometry<(int)2048, (int)256>>(const float *, const __nv_bfloat16 *, const __nv_bfloat16 *, int, int, float *, float *)",
+      "seconds": 0.079674161,
+      "pct": 2.16442000189537,
+      "launches": 320
+    },
+    {
+      "kernel": "void ninfer::ops::detail::sm70::epilogue_kernel<ninfer::ops::detail::sm70::DestinationEpilogue>(const float *, const __half *, ninfer::ops::detail::sm70::Saturation, int, int, int, T1)",
+      "seconds": 0.063161308,
+      "pct": 1.7158335483579683,
+      "launches": 848
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::hc_mix_kernel<ninfer::ops::<unnamed>::Geometry<(int)2048, (int)256>>(const float *, const float *, __nv_bfloat16 *, long)",
+      "seconds": 0.054487451,
+      "pct": 1.4802004478803847,
+      "launches": 320
+    },
+    {
+      "kernel": "void ninfer::ops::<unnamed>::hc_norm_kernel<ninfer::ops::<unnamed>::Geometry<(int)2048, (int)256>, (bool)1, __nv_bfloat16>(float *, const T3 *, const float *, ninfer::ops::DirectWeight, float, bool, float *, __nv_bfloat16 *)",
+      "seconds": 0.047804479,
+      "pct": 1.2986515230174458,
+      "launches": 160
+    },
+    {
+      "kernel": "void ninfer::ops::detail::gated_delta_net::two_stage::<unnamed>::prepare_kernel<(bool)1>(ninfer::ops::detail::gated_delta_net::two_stage::Arguments, ninfer::ops::detail::gated_delta_net::two_stage::QkChunk *, ninfer::ops::detail::gated_delta_net::two_stage::ControlChunk *)",
+      "seconds": 0.037636934,
+      "pct": 1.0224410491077016,
+      "launches": 120
+    }
+  ]
+}
