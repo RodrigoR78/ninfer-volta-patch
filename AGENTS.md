@@ -85,7 +85,8 @@ build used to package the serving binary and its loader bundle.
 python3 qualification/donor_tokens.py \
   /models/ninfer-all/bench-runs/ninfer-volta-20261208/build \
   /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4 \
-  /models/engine/drcain1-ninfer-volta/artifacts/qwen3_8_27b_nvfp4.volta.ninfer
+  /models/engine/drcain1-ninfer-volta/artifacts/qwen3_8_27b_nvfp4.volta.ninfer \
+  --ids qualification/donor-27b-ids.json.gz
 ```
 
 For a matched donor comparison report the candidate/donor mean ratio and

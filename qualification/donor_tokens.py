@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Extract donor prompt fingerprints using the donor build and its packaged runtime libraries."""
 import argparse
+import gzip
 import hashlib
 import json
 import shlex
@@ -14,6 +15,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("build", type=Path)
 parser.add_argument("bundle", type=Path)
 parser.add_argument("artifact", type=Path)
+parser.add_argument("--ids", type=Path,help="write canonical token IDs for the four chat requests")
 args = parser.parse_args()
 build, bundle = args.build.resolve(), args.bundle.resolve()
 probe = Path(__file__).resolve().with_suffix(".cpp")
@@ -46,4 +48,6 @@ rows=[]
 for fixture, ids in zip(FIX,result,strict=True):
     rows.append(dict(depth=fixture["depth"],block=fixture["block"],length=len(ids),
                      sha256=hashlib.sha256(json.dumps(ids,separators=(",",":")).encode()).hexdigest()))
+if args.ids:
+    args.ids.write_bytes(gzip.compress(json.dumps(result,separators=(",",":")).encode(),mtime=0))
 print(json.dumps(rows,indent=2))

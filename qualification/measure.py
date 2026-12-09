@@ -130,9 +130,13 @@ def fixture(model, depth, block, donor=False):
         return "/v1/chat/completions",body,None
     prompt = call("/apply-template",body)["prompt"]
     ids = call("/tokenize",{"model":"bench","content":prompt,"parse_special":True})["tokens"]
-    # For the dense model retain the identical chat request whenever it has the intended length.
-    if model=="27b" and len(ids)==depth:
-        return "/v1/chat/completions",body,ids
+    # The donor accepts chat only. Preserve the wire request when both frontends agree,
+    # and otherwise submit the donor's exact token sequence to both target servers.
+    if model=="27b":
+        donor_ids=json.loads(gzip.decompress((HERE/"donor-27b-ids.json.gz").read_bytes()))[FIX.index(sample)]
+        if len(donor_ids)!=depth: raise ValueError("Donor fixture depth mismatch")
+        if ids==donor_ids: return "/v1/chat/completions",body,ids
+        ids=donor_ids
     if len(ids)<depth:
         # Extend the body of the raw prompt while keeping the same terminal instruction.
         ids = ids[:16] + [ids[16]]*(depth-len(ids)) + ids[16:]
