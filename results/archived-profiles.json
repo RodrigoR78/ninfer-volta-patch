@@ -1,0 +1,202 @@
+{
+  "qwen3.8-27b-hybrid": {
+    "argv": [
+      "/models/ninfer-volta-patch/.work/patched-v4/apps/ninfer-serve",
+      "/models/ninfer/qwen3_8_27b-wavecut-iq3-s/Qwen3.8-27B-GSQ-RCO-IQ3_S-ninfer-v3.ninfer",
+      "--model-id",
+      "bench",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18179",
+      "--max-context",
+      "262144",
+      "--kv-capacity",
+      "auto",
+      "--kv-headroom-mib",
+      "256",
+      "--max-concurrency",
+      "1",
+      "--structured-output",
+      "--kv-dtype",
+      "rk8v4",
+      "--use-alt-prefix-caching",
+      "--host-cache-mib",
+      "auto",
+      "--host-cache-reserve-mib",
+      "4096",
+      "--device-snapshot-slots",
+      "4",
+      "--device-profile-path",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/smoke/smoke-qwen3.8-27b-hybrid/profile.json",
+      "--spec",
+      "mtp",
+      "--draft-tokens",
+      "2",
+      "--ngram-draft-tokens",
+      "31",
+      "--mtp-attention-window",
+      "0",
+      "--lm-head-draft",
+      "--preserve-thinking",
+      "--vision",
+      "--prefill-chunk",
+      "2048",
+      "--pending-timeout-ms",
+      "600000",
+      "--default-max-tokens",
+      "65536",
+      "--default-thinking-budget",
+      "32768",
+      "--request-log-jsonl",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/smoke/smoke-qwen3.8-27b-hybrid/requests.jsonl",
+      "--request-log-max-mib",
+      "32",
+      "--request-log-keep",
+      "2"
+    ],
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": "READY.",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796831621,
+      "id": "chatcmpl-cadb2d390315b056",
+      "model": "bench",
+      "object": "chat.completion",
+      "timings": {
+        "cache_n": 0,
+        "draft_n": 4,
+        "draft_n_accepted": 2,
+        "predicted_ms": 73.332648,
+        "predicted_n": 3,
+        "predicted_per_second": 27.272982151142283,
+        "predicted_per_token_ms": 36.666324,
+        "prompt_ms": 88.823815,
+        "prompt_n": 15,
+        "prompt_per_second": 168.87362921756963,
+        "prompt_per_token_ms": 5.9215876666666665
+      },
+      "usage": {
+        "completion_tokens": 3,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 15,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 18
+      }
+    }
+  },
+  "qwen4-35b-a3b-q4-1m": {
+    "argv": [
+      "/models/ninfer-volta-patch/.work/patched-v4/apps/ninfer-serve",
+      "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-ninfer-v3.ninfer",
+      "--ngram-table",
+      "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+      "--expert-residency",
+      "device",
+      "--kv-dtype",
+      "int8",
+      "--kv-capacity",
+      "auto",
+      "--kv-headroom-mib",
+      "256",
+      "--ngram-residency",
+      "disk",
+      "--ngram-io",
+      "mmap",
+      "--structured-output",
+      "--vision",
+      "--preserve-thinking",
+      "--pending-timeout-ms",
+      "600000",
+      "--request-log-max-mib",
+      "32",
+      "--request-log-keep",
+      "2",
+      "--model-id",
+      "bench",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18179",
+      "--max-context",
+      "1048576",
+      "--max-concurrency",
+      "1",
+      "--kv-resident",
+      "65536",
+      "--host-cache-mib",
+      "auto",
+      "--host-cache-reserve-mib",
+      "4096",
+      "--device-profile",
+      "auto",
+      "--device-profile-path",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/smoke/smoke-qwen4-35b-a3b-q4-1m/profile.json",
+      "--prefill-chunk",
+      "2048",
+      "--default-max-tokens",
+      "393216",
+      "--default-thinking-budget",
+      "262144",
+      "--request-log-jsonl",
+      "/models/ninfer-volta-patch/.work/runs/dense-v2/candidate-v4/smoke/smoke-qwen4-35b-a3b-q4-1m/requests.jsonl"
+    ],
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": "READY.",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796831690,
+      "id": "chatcmpl-ce05bab96209f930",
+      "id_slot": 0,
+      "model": "bench",
+      "object": "chat.completion",
+      "session_digest": "d1c0b99122ec3d59",
+      "timings": {
+        "cache_n": 0,
+        "draft_n": 2,
+        "draft_n_accepted": 2,
+        "predicted_ms": 17.999059000000003,
+        "predicted_n": 3,
+        "predicted_per_second": 111.11692005676517,
+        "predicted_per_token_ms": 8.999529500000001,
+        "prompt_ms": 214.732169,
+        "prompt_n": 26,
+        "prompt_per_second": 121.08106633990178,
+        "prompt_per_token_ms": 8.258929576923077
+      },
+      "usage": {
+        "completion_tokens": 3,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 26,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 29
+      }
+    }
+  }
+}
