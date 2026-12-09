@@ -16,7 +16,8 @@ here = Path(__file__).resolve().parent
 out = build / "qualification"
 out.mkdir(exist_ok=True)
 tests = ["ninfer_gated_delta_net_two_stage_test", "ninfer_sparse_attention_test",
-         "ninfer_softmax_attention_test", "ninfer_linear_nvfp4_a16_test"]
+         "ninfer_softmax_attention_test", "ninfer_linear_nvfp4_a16_test",
+         "ninfer_gdn_input_proj_test", "ninfer_gdn_input_proj_conv_snapshot_test"]
 targets = tests if args.tests else []
 sp.run(["ninja", "-C", build, "-j6", "ninfer-perplexity", *targets], check=True)
 lines = sp.check_output(["ninja", "-C", build, "-t", "commands", "ninfer-perplexity"], text=True)
