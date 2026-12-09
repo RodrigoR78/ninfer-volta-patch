@@ -2,7 +2,7 @@
 import json
 import time
 
-from measure import bench_args, call, fixture, request, save, server
+from measure import FIX, bench_args, call, request, save, server
 
 
 def check(model, binary, root):
@@ -10,17 +10,21 @@ def check(model, binary, root):
     folder.mkdir()
     args = bench_args(model, "patched", folder, True)
     with server(binary, args, folder):
-        _, _, prompt = fixture(model, 8192, 1)
-        # Preserve the endpoint on the original branch, then provide a distinct suffix.
-        branch = prompt + prompt[-65:-1]
-        pressure = [prompt[18] if prompt[18] != prompt[0] else 77] + prompt[50:8192]
+        sample = next(s["prose"] for s in FIX if s["depth"] == 8192 and s["block"] == 1)
+        prompt = sample["messages"]
+        branch = [*prompt, {"role": "assistant", "content": "I have read the records."},
+                  {"role": "user", "content": "What did I ask you to do?"}]
+        words = prompt[0]["content"].split()
+        pressure = [{"role": "user", "content": "First pressure request. " + " ".join(reversed(words))}]
+        pressure2 = [{"role": "user", "content": "Second pressure request. " + " ".join(words[1::2] + words[::2])}]
         stats = {}
         rows = {}
 
-        def run(label, ids):
-            body = {"model": "bench", "prompt": ids, "temperature": 0, "max_tokens": 4,
-                    "stream": True, "seed": 892}
-            rows[label] = request(folder, "/v1/completions", body, ids, label)
+        def run(label, messages):
+            # Chat supplies the actual turn closure that the native cache snapshots.
+            body = {"model": "bench", "messages": messages, "temperature": 0, "max_tokens": 4,
+                    "stream": True, "seed": 892, "reasoning_effort": "none"}
+            rows[label] = request(folder, "/v1/chat/completions", body, label=label)
             stats[label] = call("/stats")
             save(folder / "requests.json", rows)
             save(folder / "stats.json", stats)
@@ -30,7 +34,7 @@ def check(model, binary, root):
         run("branch", branch)
         run("pressure", pressure)
         # One more disjoint prompt forces block pressure even with page rounding.
-        run("pressure2", [87 if pressure[0] != 87 else 121] + pressure[1:][::-1])
+        run("pressure2", pressure2)
         # Flush the previous half-second telemetry interval so H2D evidence belongs
         # to the final replay, even if an earlier branch also restored a snapshot.
         time.sleep(1.2)

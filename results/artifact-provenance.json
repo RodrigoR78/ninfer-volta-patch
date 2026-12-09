@@ -1,0 +1,20 @@
+{
+  "source": "/models/engine/drcain1-ninfer-volta/artifacts/provenance.json",
+  "artifacts": {
+    "qwen4_35b_a3b.ninfer": {
+      "source_repo": "neroued/Qwen4-35B-A3B-NInfer",
+      "revision": "1aecb886299af09513dd714caf5c608ea836c24c",
+      "sha256": "7bc003cc38e087cd948caba1e297236577c14c076fbd853503aee3589530c072",
+      "path": "/models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer",
+      "resolved_path": "/models/engine/iamwavecut-ninfer-all/bench-runs/ninfer-volta-20261208/artifacts/qwen4/qwen4_35b_a3b.ninfer",
+      "bytes": 34205684228
+    },
+    "qwen3_8_27b_nvfp4.volta.ninfer": {
+      "source_artifact": "/models/ninfer/qwen3_8_27b_nvfp4.v3.ninfer",
+      "sha256": "d53f170fae1a84718e75c6c735bbda64c818e02dc6f7ec993c9de64bdfb67bbf",
+      "path": "/models/engine/drcain1-ninfer-volta/artifacts/qwen3_8_27b_nvfp4.volta.ninfer",
+      "resolved_path": "/models/engine/iamwavecut-ninfer-all/bench-runs/ninfer-volta-20261208/artifacts/qwen27/qwen3_8_27b_nvfp4.volta.ninfer",
+      "bytes": 23719715844
+    }
+  }
+}

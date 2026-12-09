@@ -40,6 +40,10 @@ The release owns KV pages, cache eviction, FP16/FP32 state conversion, model
 loading and server configuration. The patch adds dense INT8 prefill for
 Q24/KV4, row-FP8 sparse prefill for Q16/KV2, two-stage GDN for 32/48 value
 heads, and CUTLASS for eligible prepared FP16 projections with FP32 accumulation.
+The 27B wide FP8 GDN input uses the existing row-scale epilogue for both output
+planes. On 35B, the wide hyper-connection down and up projections scale BF16
+operands by powers of two before the prepared GEMM. Rows that lose information
+in the conversion use their original BF16 values for the FP32 dot product.
 The route checks include compute capability 7.0. Inspect the width, layout,
 stride and capability predicates before extending them.
 
@@ -94,6 +98,8 @@ check it against 0.90. Record unmatched inputs explicitly.
 
 The profiling mode traces one 8192-token prefill with one generated token.
 Inspect the CUDA kernel summary and request log alongside end-to-end time.
+To trace only an updated candidate, add `--arms patched` to the profiling command.
+To select one numerical suite, use `--mode tests --ops hyper_connection`.
 Scoring compares public vocabulary logits before the upstream scoring reduction
 at four positions, plus perplexity over matched disjoint windows of 8192 tokens.
 The scoring tap links only into the measurement executable. The cache runs
