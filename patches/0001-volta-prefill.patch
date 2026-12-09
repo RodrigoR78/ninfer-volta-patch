@@ -1,4 +1,4 @@
-From 951afd906c709e4fcf01ca7cfe28f36348f777a1 Mon Sep 17 00:00:00 2001
+From 67fe45e8e8f05ab3a243f77d35e6dde533c94b6e Mon Sep 17 00:00:00 2001
 From: "sbedard18@gmail.com" <sbedard18@gmail.com>
 Date: Wed, 9 Dec 2026 14:21:01 +0000
 Subject: [PATCH] Port Volta prefill kernels to paged attention and two-stage
@@ -10,6 +10,7 @@ CUTLASS: NVIDIA/cutlass da5e086dab31d63815acafdac9a9c5893b1c69e2
 See third_party/volta/NOTICE for prior source attributions.
 ---
  src/ops/basic_sources.cmake                   |   1 +
+ src/ops/hyper_connection/hyper_connection.cu  |  74 ++-
  src/ops/linear/sm70/sm70_gemm.cu              |  39 ++
  src/ops/linear/sm70/sources.cmake             |  11 +
  .../gated_delta_net/gated_delta_net.cpp       |  11 +-
@@ -22,10 +23,11 @@ See third_party/volta/NOTICE for prior source attributions.
  src/ops/sparse_attention/volta.cu             | 191 ++++++
  src/ops/sparse_attention/volta.h              |  13 +
  src/ops/wrapper/gdn_input_proj.cpp            |  30 +
+ tests/ops/test_hyper_connection.cpp           |   4 +
  tests/ops/test_sparse_attention.cpp           |   2 +
  third_party/volta/LICENSE.llama               |  21 +
  third_party/volta/NOTICE                      |  13 +
- 16 files changed, 1463 insertions(+), 2 deletions(-)
+ 18 files changed, 1538 insertions(+), 5 deletions(-)
  create mode 100644 src/ops/linear_attention/gated_delta_net/two_stage/volta.cu
  create mode 100644 src/ops/softmax_attention/dense/causal_cache/sm70/prefill_int8.cuh
  create mode 100644 src/ops/sparse_attention/volta.cu
@@ -45,6 +47,119 @@ index 7ed32f18b262f81a5fd198775c8ffd80e94695ab..2feb34cc5a54dd7850bca7c88aa6769e
    "${CMAKE_CURRENT_LIST_DIR}/kv_stream/kv_stream.cu"
    "${CMAKE_CURRENT_LIST_DIR}/moe_route/moe_route.cu"
    "${CMAKE_CURRENT_LIST_DIR}/moe_experts/dense_rows.cu"
+diff --git a/src/ops/hyper_connection/hyper_connection.cu b/src/ops/hyper_connection/hyper_connection.cu
+index ae500e50fb3f469d5521960eea7684135e00238c..76d69d56c7d8a806a0a22e8d9dd8f664c9eac202 100644
+--- a/src/ops/hyper_connection/hyper_connection.cu
++++ b/src/ops/hyper_connection/hyper_connection.cu
+@@ -22,6 +22,8 @@
+ #include "ninfer/ops/hyper_connection.h"
+ #include "ops/common/bf16_lt.h"
+ #include "ops/common/device_route_lookup.h"
++#include "ops/common/device_multiprocessors.h"
++#include "ops/linear/sm70/sm70_gemm.h"
+ #include "ops/common/direct_weight.cuh"
+ 
+ #include "core/device_launch.h"
+@@ -1360,10 +1362,74 @@ cublasHandle_t blas_handle() {
+     return handles[device];
+ }
+ 
++// The V100 prepared projection multiplies FP16 planes on its tensor cores. A fixed
++// power of two makes ordinary BF16 weights and activations exactly representable.
++// Recompute any dot whose operands did not survive the round trip, including NaNs.
++struct VoltaOperands {
++    __half* weight{};
++    __half* input{};
++    int* weight_inexact{};
++    int* input_inexact{};
++};
++
++template <class G, class Arena>
++VoltaOperands volta_operands(Arena& arena, int tokens) {
++    if constexpr (G::kHidden != 2048 || G::kLowrank != 256) { return {}; }
++    if (tokens < 128 || !current_device_volta() ||
++        detail::current_device_compute_capability(0) != 70) { return {}; }
++    return {static_cast<__half*>(arena.alloc_bytes(sizeof(__half) * G::kWidth * G::kLowrank).data),
++            static_cast<__half*>(arena.alloc_bytes(sizeof(__half) * G::kWidth * tokens).data),
++            static_cast<int*>(arena.alloc_bytes(sizeof(int) * G::kWidth).data),
++            static_cast<int*>(arena.alloc_bytes(sizeof(int) * tokens).data)};
++}
++
++template <int Scale>
++__global__ void hc_prepare_volta(const __nv_bfloat16* source, __half* dest, int k, int* flags) {
++    const auto base = std::int64_t(blockIdx.x) * k;
++    bool inexact = false;
++    for (int col = threadIdx.x; col < k; col += blockDim.x) {
++        const float v = __bfloat162float(source[base + col]);
++        const __half h = __float2half_rn(v * Scale);
++        dest[base + col] = h;
++        inexact |= !isfinite(v) || __half2float(h) * (1.0f / Scale) != v;
++    }
++    const int any = __syncthreads_or(inexact);
++    if (threadIdx.x == 0) { flags[blockIdx.x] = any; }
++}
++
++__global__ void hc_finish_volta(const __nv_bfloat16* w, const __nv_bfloat16* x, float* out,
++                                const int* weight_inexact, const int* input_inexact, int m, int k) {
++    const int row = int(blockIdx.y) * blockDim.x + threadIdx.x;
++    if (row >= m) { return; }
++    const int token = blockIdx.x;
++    const auto at = std::int64_t(token) * m + row;
++    if (!weight_inexact[row] && !input_inexact[token]) {
++        out[at] *= 1.0f / (1024 * 32);
++        return;
++    }
++    float dot = 0.0f;
++    for (int i = 0; i < k; ++i) {
++        dot = fmaf(__bfloat162float(w[std::int64_t(row) * k + i]),
++                   __bfloat162float(x[std::int64_t(token) * k + i]), dot);
++    }
++    out[at] = dot;
++}
++
+ // C FP32 (m x n, column-major, ldc = m) = A^T B for A BF16 stored k-contiguous per output row
+ // (k x m column-major) and B BF16 k-contiguous per token (k x n column-major).
+ void gemm_bf16(cudaStream_t stream, int m, int n, int k, const __nv_bfloat16* a,
+-               const __nv_bfloat16* b, float* c) {
++               const __nv_bfloat16* b, float* c, VoltaOperands v) {
++    if (v.weight != nullptr) {
++        hc_prepare_volta<1024><<<m, 256, 0, stream>>>(a, v.weight, k, v.weight_inexact);
++        CUDA_CHECK(cudaGetLastError());
++        hc_prepare_volta<32><<<n, 256, 0, stream>>>(b, v.input, k, v.input_inexact);
++        CUDA_CHECK(cudaGetLastError());
++        detail::sm70::gemm(v.weight, m, k, v.input, n, c, m, stream);
++        hc_finish_volta<<<dim3(n, div_up(m, 256)), 256, 0, stream>>>(
++            a, b, c, v.weight_inexact, v.input_inexact, m, k);
++        CUDA_CHECK(cudaGetLastError());
++        return;
++    }
+     if (detail::bf16_lt::try_projection(b, a, c, n, m, k, m, CUDA_R_32F, stream)) { return; }
+     const cublasHandle_t handle = blas_handle();
+     check_blas(cublasSetStream(handle, stream), "set stream");
+@@ -1525,6 +1591,7 @@ template <class G> std::size_t read_workspace_bytes(std::int32_t tokens) {
+         // Q8_0 matrices' BF16 operands of the tensor-core products: down and up.
+         (void)layout.alloc(DType::BF16, {G::kWidth, G::kLowrank});
+         (void)layout.alloc(DType::BF16, {G::kLowrank, G::kWidth});
++        (void)volta_operands<G>(layout, tokens);
+     }
+     return layout.peak_bytes(1);
+ }
+@@ -1640,12 +1707,13 @@ void read(const Tensor& stack, const Tensor* y, const Tensor* previous_inject,
+         }
+         // v [tokens][lowrank] = down . xn, then low = silu(v / n); the gate logits
+         // [tokens][streams * hidden] = up . low reuse the same plane.
+-        gemm_bf16(stream, G::kLowrank, tokens, G::kWidth, down_w, xn16, products_p);
++        const VoltaOperands v = volta_operands<G>(workspace, tokens);
++        gemm_bf16(stream, G::kLowrank, tokens, G::kWidth, down_w, xn16, products_p, v);
+         const std::int64_t low_count = std::int64_t(G::kLowrank) * tokens;
+         hc_low_kernel<<<static_cast<unsigned>(div_up(low_count, std::int64_t{256})), 256, 0,
+                         stream>>>(products_p, low16, low_count);
+         CUDA_CHECK(cudaGetLastError());
+-        gemm_bf16(stream, G::kWidth, tokens, G::kLowrank, up_w, low16, products_p);
++        gemm_bf16(stream, G::kWidth, tokens, G::kLowrank, up_w, low16, products_p, v);
+         const std::int64_t mixed_count = std::int64_t(G::kHidden) * tokens;
+         hc_mix_kernel<G><<<static_cast<unsigned>(div_up(mixed_count, std::int64_t{256})), 256, 0,
+                            stream>>>(normalized_p, products_p,
 diff --git a/src/ops/linear/sm70/sm70_gemm.cu b/src/ops/linear/sm70/sm70_gemm.cu
 index 617e4032ebf4d69ec479291466df7caffda8fdb9..c7840833ebcb30492e2a39f5e44d38ebc1d404f8 100644
 --- a/src/ops/linear/sm70/sm70_gemm.cu
@@ -1662,6 +1777,21 @@ index f0f559c72d7bb4c4558eba1a657d8b53583cd662..03d7fd7bc33de38bf8294c9515861a83
          return detail::fp8_gdn_snapshot_workspace_capacity_bytes(policy, batch_size, min_width,
                                                                   max_width);
      }
+diff --git a/tests/ops/test_hyper_connection.cpp b/tests/ops/test_hyper_connection.cpp
+index 8e34a561456b84648db26f9ea542f0c96cf4f1cb..27cdddb7f31b65a9df11bf83b22add93c53abd84 100644
+--- a/tests/ops/test_hyper_connection.cpp
++++ b/tests/ops/test_hyper_connection.cpp
+@@ -482,6 +482,10 @@ int main() {
+     // interior, the fused write/read, Q8_0 matrices beside BF16 and Q8_0 injects, graph replays
+     // and the expansions.
+     use_geometry(2048, 256);
++    // Cross the Volta wide-projection gate in both the plain and packed-weight layouts.
++    failures += run_case(129, true, false, 5981u);
++    failures += run_case(129, true, false, 5982u, false, false, true);
++
+     for (const int tokens : {1, 2, 3, 4, 5, 6, 7, 8, 9, 37}) {
+         failures += run_case(tokens, true, false, 6100u + tokens);
+         failures += run_case(tokens, true, false, 6200u + tokens, true, tokens % 2 == 1);
 diff --git a/tests/ops/test_sparse_attention.cpp b/tests/ops/test_sparse_attention.cpp
 index 9b95235fa1404e91fcb7467f4b1a99d6dd3494a3..5fffd79004df6e66b46cc7c854312a391afac6d4 100644
 --- a/tests/ops/test_sparse_attention.cpp

@@ -272,6 +272,8 @@ def main():
     p.add_argument("--patched",type=Path,required=True,help="verified patched build directory")
     p.add_argument("--models",nargs="+",choices=["27b","35b"],default=["27b","35b"])
     p.add_argument("--rounds",default=3,type=int)
+    p.add_argument("--arms",nargs="+",choices=["stock","patched","volta"],
+                   default=["stock","patched","volta"],help="arms to run for profiling, scoring or speed")
     args=p.parse_args()
     root=Path(os.environ["EVIDENCE"]).resolve()/args.mode
     root.mkdir()
@@ -279,7 +281,7 @@ def main():
     if args.mode=="tests":
         failed = []
         for name in ("gated_delta_net_two_stage","sparse_attention","softmax_attention","linear_nvfp4_a16",
-                     "gdn_input_proj","gdn_input_proj_conv_snapshot"):
+                     "gdn_input_proj","gdn_input_proj_conv_snapshot","hyper_connection"):
             exe=bins["patched"]/"qualification"/f"ninfer_{name}_test"
             extra=["--int8-prompt-only"] if "softmax_attention" in exe.name else []
             with (root/(exe.name+".log")).open("w") as log:
@@ -296,12 +298,14 @@ def main():
             from cache_checks import check
             check(model,bins["patched"]/"apps/ninfer-serve",root)
         elif args.mode=="quality":
-            for arm,build in bins.items(): quality(model,arm,build/"qualification/score",root)
+            for arm,build in bins.items():
+                if arm in args.arms: quality(model,arm,build/"qualification/score",root)
         else:
             for r in range(1,(args.rounds if args.mode=="speed" else 1)+1):
                 for arm in (["stock","patched"] if r%2 else ["patched","stock"]):
+                    if arm not in args.arms: continue
                     measure_speed(model,arm,bins[arm]/"apps/ninfer-serve",r,root,args.mode=="profile")
-                if model=="27b" and args.mode=="speed":
+                if model=="27b" and args.mode=="speed" and "volta" in args.arms:
                     measure_speed(model,"volta",VOLTA/"runtime/ccad49b-no-k8v4/ninfer-serve-run",r,root)
 
 
