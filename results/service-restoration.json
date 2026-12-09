@@ -1,0 +1,266 @@
+[
+  {
+    "window": "profile-first",
+    "ready_generation_utc": "2026-12-09T15:21:56+00:00",
+    "gpu": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 32768, 150.00",
+    "before": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "restored": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "command_matches": true,
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": "READY",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796829716,
+      "id": "chatcmpl-24ab3fac10bd280e",
+      "model": "qwen4-35b-a3b-volta-1m",
+      "object": "chat.completion",
+      "timings": {
+        "cache_n": 0,
+        "draft_n": 7,
+        "draft_n_accepted": 2,
+        "predicted_ms": 16.192259,
+        "predicted_n": 2,
+        "predicted_per_second": 61.75790542876074,
+        "predicted_per_token_ms": 16.192259,
+        "prompt_ms": 48.269791,
+        "prompt_n": 29,
+        "prompt_per_second": 600.7898397571267,
+        "prompt_per_token_ms": 1.6644755517241379
+      },
+      "usage": {
+        "completion_tokens": 2,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 29,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 31
+      }
+    }
+  },
+  {
+    "window": "profile-2",
+    "ready_generation_utc": "2026-12-09T15:27:08+00:00",
+    "gpu": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 32768, 150.00",
+    "before": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "restored": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "command_matches": true,
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": "READY",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796830028,
+      "id": "chatcmpl-ccf8e4efb77b5093",
+      "model": "qwen4-35b-a3b-volta-1m",
+      "object": "chat.completion",
+      "timings": {
+        "cache_n": 22,
+        "draft_n": 7,
+        "draft_n_accepted": 2,
+        "predicted_ms": 16.21897,
+        "predicted_n": 2,
+        "predicted_per_second": 61.656196416911804,
+        "predicted_per_token_ms": 16.21897,
+        "prompt_ms": 15.792377,
+        "prompt_n": 7,
+        "prompt_per_second": 443.25182966440076,
+        "prompt_per_token_ms": 2.256053857142857
+      },
+      "usage": {
+        "completion_tokens": 2,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 29,
+        "prompt_tokens_details": {
+          "cached_tokens": 22
+        },
+        "total_tokens": 31
+      }
+    }
+  },
+  {
+    "window": "profile35-v1",
+    "ready_generation_utc": "2026-12-09T15:33:01+00:00",
+    "gpu": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 32768, 150.00",
+    "before": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "restored": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "command_matches": true,
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": "READY",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796830381,
+      "id": "chatcmpl-5aa78ddafb7691f2",
+      "model": "qwen4-35b-a3b-volta-1m",
+      "object": "chat.completion",
+      "timings": {
+        "cache_n": 22,
+        "draft_n": 7,
+        "draft_n_accepted": 2,
+        "predicted_ms": 16.011679,
+        "predicted_n": 2,
+        "predicted_per_second": 62.454412182507525,
+        "predicted_per_token_ms": 16.011679,
+        "prompt_ms": 15.813328000000002,
+        "prompt_n": 7,
+        "prompt_per_second": 442.664567509129,
+        "prompt_per_token_ms": 2.2590468571428572
+      },
+      "usage": {
+        "completion_tokens": 2,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 29,
+        "prompt_tokens_details": {
+          "cached_tokens": 22
+        },
+        "total_tokens": 31
+      }
+    }
+  },
+  {
+    "window": "dense-v2",
+    "ready_generation_utc": "2026-12-09T16:22:41+00:00",
+    "gpu": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 32768, 150.00",
+    "before": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "restored": {
+      "model": "qwen4-35b-a3b-q4-1m",
+      "state": "ready",
+      "cmd": "/bin/sh -ec ' while read -r key value unit; do\n\n  if [ \"$key\" = MemAvailable: ]; then available_kib=$value; break; fi;\ndone </proc/meminfo; test -n \"$available_kib\"; cache_mib=$((available_kib / 1024 - $1 - $2)); if [ \"$cache_mib\" -lt 0 ]; then cache_mib=0; fi; shift 2; exec \"$@\" --host-cache-capacity \"$cache_mib\"MiB ' ninfer-volta 8192 15872 /models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run /models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer --model-id qwen4-35b-a3b-volta-1m --host 127.0.0.1 --port 10006 --max-context 1015808 --max-concurrency 1 --kv-dtype fp8 --linear-state-dtype bf16 --prefill-chunk 2048 --context-capacity auto --vision --vision-memory-budget 256MiB --memory-headroom 128MiB --spec dflash2 --lookup-ngram 8 --lookup-draft-tokens 7 --prefix-reuse --cuda-graph --gpu-timing --preserve-thinking --pending-timeout 600s --max-tokens 393216 --thinking-budget 262144 --ple-placement host --draft-tokens 7 --proposal-head full --spec-length-policy adaptive\n",
+      "proxy": "http://localhost:10006",
+      "ttl": 0,
+      "name": "Qwen4-35B-A3B NVFP4 (NInfer Volta, 1M context)",
+      "description": ""
+    },
+    "command_matches": true,
+    "response": {
+      "choices": [
+        {
+          "finish_reason": "stop",
+          "index": 0,
+          "logprobs": null,
+          "message": {
+            "content": "READY",
+            "refusal": null,
+            "role": "assistant"
+          }
+        }
+      ],
+      "created": 1796833361,
+      "id": "chatcmpl-941380216c10b53a",
+      "model": "qwen4-35b-a3b-volta-1m",
+      "object": "chat.completion",
+      "timings": {
+        "cache_n": 0,
+        "draft_n": 3,
+        "draft_n_accepted": 2,
+        "predicted_ms": 16.104749,
+        "predicted_n": 2,
+        "predicted_per_second": 62.09348559235539,
+        "predicted_per_token_ms": 16.104749,
+        "prompt_ms": 57.446942,
+        "prompt_n": 29,
+        "prompt_per_second": 504.8136417774857,
+        "prompt_per_token_ms": 1.9809290344827586
+      },
+      "usage": {
+        "completion_tokens": 2,
+        "completion_tokens_details": {
+          "reasoning_tokens": 0
+        },
+        "prompt_tokens": 29,
+        "prompt_tokens_details": {
+          "cached_tokens": 0
+        },
+        "total_tokens": 31
+      }
+    }
+  }
+]

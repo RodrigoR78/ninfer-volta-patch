@@ -9,6 +9,11 @@ The donor vendors the CUTLASS v4.4.2 headers at
 included in the patch. The historical donor binary's local K8V4 modification
 does not occur in the patch.
 
+The [qualification report](results/README.md) records the measured performance,
+numerical differences and cache behavior. The tested executable on this host is
+`.work/patched-v4/apps/ninfer-serve`. Its source tree and checksums are in
+[the build manifest](results/build.json) and [binary hashes](results/binaries.sha256).
+
 ## Apply and build
 
 Run these commands from this repository in Bash. Use a new build directory for
@@ -96,6 +101,12 @@ python3 qualification/donor_tokens.py \
 
 For a matched donor comparison report the candidate/donor mean ratio and
 check it against 0.90. Record unmatched inputs explicitly.
+
+The retained final GPU window is `.work/runs/dense-v2`. Its
+`candidate-v4` subdirectory contains the timed requests, scoring reports and
+sampled logits, cache telemetry, smoke responses and final Nsight traces.
+The original stock traces are under `.work/runs/profile-2` (27B) and
+`.work/runs/profile35-v1` (35B).
 
 The profiling mode traces one 8192-token prefill with one generated token.
 Inspect the CUDA kernel summary and request log alongside end-to-end time.
