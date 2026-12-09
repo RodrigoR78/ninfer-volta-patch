@@ -37,9 +37,13 @@ def compare(a,b):
                 for v,w in zip(x,y,strict=True)):
             raise ValueError("Non-finite mismatch")
         argmax = lambda row: max(range(len(row)),key=row.__getitem__)
+        i, j = argmax(x), argmax(y)
         rows.append(dict(position=pos,domain=len(x),mae=sum(map(abs,diffs))/len(diffs),
                          rmse=math.sqrt(sum(d*d for d in diffs)/len(diffs)),
-                         max_abs=max(map(abs,diffs)),stock_top1=argmax(x),patched_top1=argmax(y)))
+                         max_abs=max(map(abs,diffs)),stock_top1=i,patched_top1=j,
+                         stock_max=x[i],patched_max=y[j],stock_at_patched_top1=x[j],
+                         patched_at_stock_top1=y[i],stock_ties=sum(v==x[i] for v in x),
+                         patched_ties=sum(v==y[j] for v in y)))
     return rows
 
 
