@@ -6,7 +6,7 @@ build=$(realpath -m "${2:?build directory}")
 shift 2
 cuda=${CUDA_ROOT:-/usr/local/cuda-12.9}
 args=(-S "$src" -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=Release
-      -DCMAKE_CUDA_ARCHITECTURES=70 -DCMAKE_CUDA_COMPILER="$cuda/bin/nvcc"
+      -DCMAKE_CUDA_ARCHITECTURES=70 -DNINFER_CUDA_PTX=OFF -DCMAKE_CUDA_COMPILER="$cuda/bin/nvcc"
       -DCMAKE_CUDA_HOST_COMPILER=/usr/bin/g++-13 -DCMAKE_CXX_COMPILER=/usr/bin/g++-13
       -DCMAKE_C_COMPILER=/usr/bin/gcc-13 -DBUILD_TESTING=ON -DNINFER_MULTICALL=OFF
       -DNINFER_BUILD_BENCHMARKS=OFF -DNINFER_MEDIA_SOURCES_DIR="${MEDIA_DIR:?pinned media archives}")
