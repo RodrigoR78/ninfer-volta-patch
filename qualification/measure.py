@@ -59,7 +59,7 @@ def bench_args(model, arm, folder, cache):
         args += ["--ngram-table",str(TABLE),"--ngram-residency","ram",
                  "--kv-resident","8192" if cache else "all"]
     if not cache:
-        return args + ["--no-prefix-reuse","--host-cache-mib","0"]
+        return args + ["--no-prefix-reuse"]
     args += ["--log-stats-interval-ms","500","--host-cache-mib","auto","--host-cache-reserve-mib","4096"]
     if model == "27b":
         # A small device tier makes the pressure/restore test finish in a few requests.
