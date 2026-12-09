@@ -2,9 +2,9 @@
   "upstream_release": "2026-12-09.1",
   "upstream": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
   "donor": "ccad49ba1236aeff0fc82e5d806bde1aa9250775",
-  "patch_sha256": "cac4ef2835e73eb8e156f55d3888ea5701f59406b6f41f3fcaefd4f5d965507c",
-  "implementation_tree": "df63468df1d2a95bd53e0702df2718f5dff55a08",
-  "verification_tree": "df63468df1d2a95bd53e0702df2718f5dff55a08",
+  "patch_sha256": "f9b9483716c0de92f4e1c4c76325bac9d1e806a9da6b2c9f6f1fa511eedf8589",
+  "implementation_tree": "87f4a219eeb60489a4df8921c270e973978061b1",
+  "verification_tree": "87f4a219eeb60489a4df8921c270e973978061b1",
   "verification_parent": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
   "gcc": "13.4.0",
   "cuda": [
@@ -19,5 +19,5 @@
   "cutlass": "NVIDIA CUTLASS v4.4.2 (da5e086dab31d63815acafdac9a9c5893b1c69e2)",
   "patch_application": "git am from a clean clone of upstream",
   "baseline_server": "/models/ninfer-volta-patch/.work/baseline/apps/ninfer-serve",
-  "verified_server": "/models/ninfer-volta-patch/.work/patched-v3/apps/ninfer-serve"
+  "verified_server": "/models/ninfer-volta-patch/.work/patched-v4/apps/ninfer-serve"
 }

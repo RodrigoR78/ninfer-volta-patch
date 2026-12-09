@@ -42,8 +42,9 @@ Q24/KV4, row-FP8 sparse prefill for Q16/KV2, two-stage GDN for 32/48 value
 heads, and CUTLASS for eligible prepared FP16 projections with FP32 accumulation.
 The 27B wide FP8 GDN input uses the existing row-scale epilogue for both output
 planes. On 35B, the wide hyper-connection down and up projections scale BF16
-operands by powers of two before the prepared GEMM. Rows that lose information
-in the conversion use their original BF16 values for the FP32 dot product.
+each weight and activation row by a power of two before the prepared GEMM and
+undoes the scaling on the FP32 output. Non-finite rows use the original BF16
+operands for their dot products.
 The route checks include compute capability 7.0. Inspect the width, layout,
 stride and capability predicates before extending them.
 

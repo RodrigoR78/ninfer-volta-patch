@@ -47,6 +47,7 @@ def speed(root):
                 summary["same_donor_wire_request"]=all(a["request_sha256"]==b["request_sha256"]
                          for a,b in zip(stock,arms["volta"],strict=True))
                 summary["ratio_to_volta_mean"] = metrics["patched"]["prefill_tps"]["mean"]/metrics["volta"]["prefill_tps"]["mean"]
+                summary["reaches_90pct_volta"] = identical and summary["ratio_to_volta_mean"] >= .90
             result[f"{model}-{depth}"] = summary
     return result
 
