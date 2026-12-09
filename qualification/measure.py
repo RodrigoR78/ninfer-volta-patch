@@ -124,6 +124,12 @@ def server(binary, args, folder, profile=False):
             except sp.TimeoutExpired:
                 proc.kill()
                 proc.wait()
+            if profile:
+                for _ in range(90):
+                    pids = sp.check_output(["nvidia-smi","--query-compute-apps=pid",
+                                            "--format=csv,noheader"],text=True)
+                    if not pids.strip(): break
+                    time.sleep(1)
 
 
 def fixture(model, depth, block, donor=False):
@@ -271,12 +277,15 @@ def main():
     root.mkdir()
     bins={"stock":args.stock.resolve(),"patched":args.patched.resolve()}
     if args.mode=="tests":
+        failed = []
         for name in ("gated_delta_net_two_stage","sparse_attention","softmax_attention","linear_nvfp4_a16",
                      "gdn_input_proj","gdn_input_proj_conv_snapshot"):
             exe=bins["patched"]/"qualification"/f"ninfer_{name}_test"
             extra=["--int8-prompt-only"] if "softmax_attention" in exe.name else []
             with (root/(exe.name+".log")).open("w") as log:
-                sp.run([str(exe),*extra],stdout=log,stderr=sp.STDOUT,check=True)
+                status = sp.run([str(exe),*extra],stdout=log,stderr=sp.STDOUT).returncode
+                if status: failed.append((name,status))
+        if failed: raise RuntimeError(f"Operation tests failed: {failed}")
         return
     if args.mode=="smoke":
         for key in ("ninfer-all/qwen3.8-27b-hybrid","qwen4-35b-a3b-q4-1m"):

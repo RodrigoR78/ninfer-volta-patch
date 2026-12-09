@@ -92,8 +92,16 @@ def main():
                 if re.fullmatch(r"VoltaPrefill[0-9]+(?:x[0-9]+)?",session):
                     sp.run(["nsys","shutdown","--session="+session,"--kill=sigterm"],timeout=60)
         finally:
+            # Nsight's injection process can outlive a successful shutdown command.
+            drain = time.monotonic() + 90
+            while (capture("nvidia-smi", "--query-compute-apps=pid", "--format=csv,noheader")
+                   and time.monotonic() < drain):
+                time.sleep(1)
             sp.run([*compose, "start", "llama-swap"], check=True, timeout=90)
-            deadline = time.monotonic() + 240
+            deadline = time.monotonic() + 360
+            probe = {"model": before[0]["model"], "temperature": 0, "max_tokens": 16,
+                     "reasoning_effort": "none", "messages": [
+                         {"role": "user", "content": "Reply with the word READY."}]}
             while time.monotonic() < deadline:
                 try:
                     ready = http("/running")["running"]
@@ -101,15 +109,16 @@ def main():
                            and re.sub(r"(--port )\d+",r"\1PORT",m["cmd"])
                            == re.sub(r"(--port )\d+",r"\1PORT",before[0]["cmd"]) for m in ready):
                         break
+                    if not ready:
+                        # A failed preload is retried when a request activates the profile.
+                        http("/v1/chat/completions", probe, 180)
                 except OSError:
                     pass
                 time.sleep(2)
             else:
                 raise RuntimeError("Original profile failed readiness check")
             save("service-restored.json", ready)
-            answer = http("/v1/chat/completions", {"model": before[0]["model"], "temperature": 0,
-                          "max_tokens": 16, "reasoning_effort": "none", "messages": [
-                              {"role": "user", "content": "Reply with the word READY."}]}, 90)
+            answer = http("/v1/chat/completions", probe, 90)
             if not answer["choices"][0]["message"]["content"].strip():
                 raise RuntimeError("Restored model generated no text")
             save("restored-generation.json", answer)
