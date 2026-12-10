@@ -9,9 +9,11 @@ The donor vendors the CUTLASS v4.4.2 headers at
 included in the patch. The historical donor binary's local K8V4 modification
 does not occur in the patch.
 
-The current SM70 decode build on this host is `.work/decode-v14-final/apps/ninfer-serve`.
-The [decode qualification](results/sm70-decode/carbon-review/README.md) records cold
-300-token generations on stock, v14 and ninfer-volta. The
+The current build for the README benchmarks on this host is
+`.work/wave1-proof-build/apps/ninfer-serve`. The earlier
+[decode qualification](results/sm70-decode/carbon-review/README.md) records cold
+300-token generations on stock, v14 and ninfer-volta. The v14 executable is
+`.work/decode-v14-final/apps/ninfer-serve`. The
 [build manifest](results/sm70-decode/carbon-review/build.json) and
 [binary hashes](results/sm70-decode/carbon-review/binaries.sha256) identify the
 verified native images. The [Carbon High review](results/sm70-decode/carbon-review/review.md)
@@ -178,6 +180,20 @@ records actual backbone widths, head widths, target-token and device-profile dig
 request automatic host cache with a 4096 MiB reserve, record observed occupancy
 and transfers, and replay a branch after disjoint prompts displace it.
 Archived smoke profiles preserve their own KV, speculation and table settings.
+
+## Refresh the README benchmarks
+
+When a change affects prefill, decode, cache behavior, or the benchmark
+serving profile, remeasure the affected rows in the README's main benchmark
+tables with the current build. Update the table values, launch settings, and
+linked measurement files together. When retaining earlier stock or donor
+controls, label their settings and preserve the matched prompt token IDs
+and output lengths.
+
+For changes to decode or speculative drafting, also refresh the copy-decode
+column with `qualification/long_context.py --copy` using the same prompt
+depths. Retain the source-match check and accepted n-gram counters with the
+timings.
 
 ## Refresh against a later release
 

@@ -12,6 +12,8 @@ On 35B, indexed-head MTP K2 with confidence floor 0.5 was fastest on 8K prose (1
 
 The archived 35B donor delivered 115.51 client tok/s on these two 8K prompts and 292.09 on the reasoning question. Its input IDs match the release. Its neroued weights, public head and PLE table differ from the release, so these rates are references. Within the selected release, adding floor 0.5 to adaptive full-head DFlash2 moved prose from 100.87 to 103.89 tok/s. At that floor it accepted 268 of 2,310 proposed tokens in 330 rounds across the two 8K requests. [Prompt and speculation evidence](measurements.json)
 
+The follow-up matched both adaptive DFlash2 heads on the current build. The indexed head averaged 104.61 client tok/s at 8K and reached 101.88 at 32K. [Full and indexed head comparison](../../configuration-parity.md#35b-adaptive-dflash2-proposal-head)
+
 ## Matched stock-to-patch change
 
 Both releases used the same model artifact, launch settings, device profile, HTTP request bytes and prompt token IDs in the final GPU window. The prose rates average two independent 300-token requests, and the reasoning rate covers one. The percentage uses the ratio of the mean client rates. [Request-by-request controls](measurements.json)

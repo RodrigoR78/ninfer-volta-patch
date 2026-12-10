@@ -1,4 +1,4 @@
-From aea483493b3cfe677a56c534b1c2c28418eeae73 Mon Sep 17 00:00:00 2001
+From ee7cb0730a0e79418de532d0b7275148d95c7b62 Mon Sep 17 00:00:00 2001
 From: "sbedard18@gmail.com" <sbedard18@gmail.com>
 Date: Thu, 10 Dec 2026 03:19:49 +0000
 Subject: [PATCH] Port qualified Volta prefill and narrow decode kernels to
@@ -33,7 +33,9 @@ See third_party/volta/NOTICE for source attributions.
  src/models/qwen4_exp/executor.cpp             |  20 +-
  src/models/qwen4_exp/model.cpp                |  34 +
  src/ops/basic_sources.cmake                   |   1 +
- src/ops/context_kv_materialize/materialize.cu |  55 ++
+ .../context_kv_materialize.cpp                |  29 +-
+ src/ops/context_kv_materialize/launch.h       |   9 +-
+ src/ops/context_kv_materialize/materialize.cu | 191 +++++-
  .../q8/q8_dynamic_grouped_conv_add_kernels.h  |   5 +-
  .../q8/q8_dynamic_grouped_conv_add_plan.cpp   |  15 +-
  src/ops/gdn_input_proj/gdn_projected_conv.cu  |  29 +-
@@ -89,7 +91,7 @@ See third_party/volta/NOTICE for source attributions.
  tests/ops/linear_swiglu/test_q8_a16.cpp       | 144 ++++
  tests/ops/softmax_attention/causal_cache.cpp  |  16 +-
  tests/ops/test_attn_input_proj.cpp            |   2 +-
- tests/ops/test_context_kv_materialize.cpp     |  17 +-
+ tests/ops/test_context_kv_materialize.cpp     |  22 +-
  tests/ops/test_gated_delta_net_two_stage.cpp  |  12 +
  tests/ops/test_gdn_input_proj.cpp             |  66 ++
  .../ops/test_gdn_input_proj_conv_snapshot.cpp |  24 +-
@@ -99,8 +101,8 @@ See third_party/volta/NOTICE for source attributions.
  tests/ops/test_sliding_window_attention.cpp   |  53 +-
  tests/ops/test_sparse_attention.cpp           |  77 ++-
  third_party/volta/LICENSE.llama               |  21 +
- third_party/volta/NOTICE                      |  23 +
- 91 files changed, 5188 insertions(+), 172 deletions(-)
+ third_party/volta/NOTICE                      |  28 +
+ 93 files changed, 5367 insertions(+), 177 deletions(-)
  create mode 100644 src/artifact/permute_volta_qpn.cu
  create mode 100644 src/artifact/permute_volta_qpn.h
  create mode 100644 src/core/volta_qpn.h
@@ -1100,21 +1102,120 @@ index 7ed32f18b262f81a5fd198775c8ffd80e94695ab..2feb34cc5a54dd7850bca7c88aa6769e
    "${CMAKE_CURRENT_LIST_DIR}/kv_stream/kv_stream.cu"
    "${CMAKE_CURRENT_LIST_DIR}/moe_route/moe_route.cu"
    "${CMAKE_CURRENT_LIST_DIR}/moe_experts/dense_rows.cu"
+diff --git a/src/ops/context_kv_materialize/context_kv_materialize.cpp b/src/ops/context_kv_materialize/context_kv_materialize.cpp
+index a04cc2a5a04460eff955601824a1d91d0f6a9e09..9040f2a1826c851b30212610419f0d02e9de3bbd 100644
+--- a/src/ops/context_kv_materialize/context_kv_materialize.cpp
++++ b/src/ops/context_kv_materialize/context_kv_materialize.cpp
+@@ -5,6 +5,7 @@
+ #include "core/qtype.h"
+ #include "ops/context_kv_materialize/launch.h"
+ #include "ops/kv_cache/d256_profile.h"
++#include "ops/linear/sm70/sm70_small.h"
+ 
+ #include <algorithm>
+ #include <cstddef>
+@@ -83,9 +84,21 @@ Tensor allocate_key_scratch(Allocator& allocator, std::int32_t columns) {
+         DType::FP32, {kKVSize, columns, static_cast<std::int32_t>(kContextKVMaterializeLayers)});
+ }
+ 
+-std::size_t key_scratch_capacity(std::int32_t columns) {
++std::size_t activation_scratch_bytes(int columns, int batch) {
++    if constexpr (kBuildVolta) {
++        if (detail::context_kv_materialize_uses_volta_qpn(columns, batch)) {
++            return 2 * detail::sm70::qpn_workspace_bytes(kHidden);
++        }
++    }
++    return 0;
++}
++
++std::size_t key_scratch_capacity(std::int32_t columns, int batch) {
+     WorkspaceLayoutBuilder layout;
+     (void)allocate_key_scratch(layout, columns);
++    if (const auto bytes = activation_scratch_bytes(columns, batch)) {
++        (void)layout.alloc_bytes(bytes);
++    }
+     return layout.peak_bytes(1);
+ }
+ 
+@@ -123,7 +136,7 @@ std::size_t context_kv_materialize_workspace_capacity_bytes(std::int32_t batch_s
+         const int columns = count * batch_size;
+         if (detail::context_kv_materialize_uses_scratch(
+                 detail::context_kv_materialize_route(columns)))
+-            capacity = std::max(capacity, key_scratch_capacity(columns));
++            capacity = std::max(capacity, key_scratch_capacity(columns, batch_size));
+     }
+     return capacity;
+ }
+@@ -167,8 +180,18 @@ void context_kv_materialize(
+     Tensor key_scratch;
+     if (detail::context_kv_materialize_uses_scratch(route))
+         key_scratch = allocate_key_scratch(workspace, columns);
++    DeviceSpan activation_scratch;
++    if (const auto bytes = activation_scratch_bytes(columns, batch)) {
++        constexpr std::size_t alignment = 256;
++        const auto next = reinterpret_cast<std::uintptr_t>(workspace.base()) + workspace.used();
++        const auto padding = (std::uintptr_t(0) - next) & (alignment - 1);
++        const auto free = workspace.capacity() - workspace.used();
++        if (padding <= free && bytes <= free - padding) {
++            activation_scratch = workspace.alloc_bytes(bytes, alignment);
++        }
++    }
+     detail::context_kv_materialize_launch(context, positions, counts, state_slots, layers, envelope,
+-                                          route, key_scratch, stream);
++                                          route, key_scratch, activation_scratch, stream);
+ }
+ 
+ } // namespace ninfer::ops
+diff --git a/src/ops/context_kv_materialize/launch.h b/src/ops/context_kv_materialize/launch.h
+index 7194cd48eade8e851e583ab9c75ef28ca3059beb..11599232be091f5b67ca66935a3672e30df95988 100644
+--- a/src/ops/context_kv_materialize/launch.h
++++ b/src/ops/context_kv_materialize/launch.h
+@@ -1,6 +1,8 @@
+ #pragma once
+ 
+ #include "ninfer/ops/context_kv_materialize.h"
++#include "ops/common/device_tier.h"
++#include "ops/common/device_multiprocessors.h"
+ 
+ namespace ninfer::ops::detail {
+ 
+@@ -31,10 +33,15 @@ constexpr bool context_kv_materialize_uses_scratch(ContextKVMaterializeRoute rou
+     return route != ContextKVMaterializeRoute::Fused64;
+ }
+ 
++inline bool context_kv_materialize_uses_volta_qpn(int columns, int batch) {
++    return kBuildVolta && batch == 1 && columns >= 9 && columns <= 16 &&
++           current_device_compute_capability(0) == 70;
++}
++
+ void context_kv_materialize_launch(
+     const Tensor& context, const Tensor& positions, const Tensor& counts, const Tensor& state_slots,
+     const std::array<ContextKVMaterializeLayerView, kContextKVMaterializeLayers>& layers,
+     ContextKVMaterializeExecutionEnvelope envelope, ContextKVMaterializeRoute route,
+-    const Tensor& key_scratch, cudaStream_t stream);
++    const Tensor& key_scratch, DeviceSpan activation_scratch, cudaStream_t stream);
+ 
+ } // namespace ninfer::ops::detail
 diff --git a/src/ops/context_kv_materialize/materialize.cu b/src/ops/context_kv_materialize/materialize.cu
-index 44a898a77709d4454b40638a27f1e82a3ebf8abb..07356f5548242e245d90eb3cf2a2c4e82fd2a127 100644
+index 44a898a77709d4454b40638a27f1e82a3ebf8abb..ea0fce9d0b311e04678ef38499094ff3cd928801 100644
 --- a/src/ops/context_kv_materialize/materialize.cu
 +++ b/src/ops/context_kv_materialize/materialize.cu
-@@ -2,6 +2,9 @@
+@@ -2,6 +2,14 @@
  #include "core/device_launch.h"
  #include "core/pdl.cuh"
  #include "ops/common/device_limits.h"
 +#include "ops/common/device_multiprocessors.h"
 +#include "ops/common/device_tier.h"
 +#include "ops/linear/sm70/sm70_q8_rows.cuh"
++#if defined(NINFER_TIER_VOLTA)
++#    include "core/qtype.h"
++#    include "ops/linear/sm70/sm70_small.h"
++#    include "ops/linear/sm70/sm70_nvfp4_qpn.cuh"
++#endif
  #include "ops/common/memory.cuh"
  #include "ops/common/mma.cuh"
  #include "ops/linear/common/route_table.h"
-@@ -378,6 +381,33 @@ struct ContextPrefixColumns {
+@@ -378,6 +386,153 @@ struct ContextPrefixColumns {
      }
  };
  
@@ -1145,13 +1246,147 @@ index 44a898a77709d4454b40638a27f1e82a3ebf8abb..07356f5548242e245d90eb3cf2a2c4e8
 +    for (int t = 0; t < Columns; ++t) { epilogue.store(row, t, dot[t]); }
 +}
 +
++#if defined(NINFER_TIER_VOLTA)
++constexpr int kQpnHidden = 5120;
++constexpr int kQpnGroups = kQpnHidden / 32;
++constexpr int kQpnWarps = 4;
++
++struct ContextQ8Weight {
++    const uint4* codes;
++    const __half* scales;
++};
++
++__device__ __forceinline__ float qpn_weight_at(ContextQ8Weight w, int row, int col, int) {
++    return float(reinterpret_cast<const signed char*>(w.codes)[row * kQpnHidden + col]) *
++           __half2float(w.scales[row * kQpnGroups + col / 32]);
++}
++
++// Each CTA owns both eight-token tiles and reuses the same released row-split
++// Q8 code fragment for both. Add each group's weight scale in FP32.
++__global__ __launch_bounds__(128, 4) void context_kv_sm70_qpn_kernel(
++    const __nv_bfloat16* input, const uint4* first_plane, const uint4* second_plane,
++    const int* positions, const int* counts, const int* slots, DeviceLayers layers,
++    float* scratch, int width, int min_count, int max_count) {
++    using namespace sm70;
++    const int layer_index = blockIdx.y / 2;
++    const bool value = blockIdx.y & 1;
++    const auto layer = layers.layer[layer_index];
++    const ContextQ8Weight weight{
++        reinterpret_cast<const uint4*>(value ? layer.value_codes : layer.key_codes),
++        reinterpret_cast<const __half*>(value ? layer.value_scales : layer.key_scales)};
++    const int lane = threadIdx.x & 31, warp = threadIdx.x / 32;
++    const int quad_pair = (lane >> 2) & 3, r = (lane & 3) + ((lane >> 4) * 4);
++    const int base = blockIdx.x * 32, row = base + quad_pair * 8 + r;
++    const auto* codes = weight.codes + row * (kQpnHidden / 16);
++    const auto* scales = weight.scales + row * kQpnGroups;
++    const auto bias = __float2half2_rn(1152.f);
++    float total[2][8]{};
++
++    for (int g = warp * (kQpnGroups / kQpnWarps); g < (warp + 1) * (kQpnGroups / kQpnWarps); ++g) {
++        const uint4 records[2] = {__ldcs(codes + g * 2), __ldcs(codes + g * 2 + 1)};
++        const auto* words = reinterpret_cast<const unsigned*>(records);
++        const float scale = __half2float(__ldg(scales + g));
++        float dot[2][8]{};
++#pragma unroll
++        for (int word = 0; word < 4; ++word) {
++            const unsigned lo = words[word * 2] ^ 0x80808080U;
++            const unsigned hi = words[word * 2 + 1] ^ 0x80808080U;
++            const unsigned b0 = unbias(__byte_perm(lo, 0x64646464U, 0x4140), bias);
++            const unsigned b1 = unbias(__byte_perm(lo, 0x64646464U, 0x4342), bias);
++            const unsigned b2 = unbias(__byte_perm(hi, 0x64646464U, 0x4140), bias);
++            const unsigned b3 = unbias(__byte_perm(hi, 0x64646464U, 0x4342), bias);
++#pragma unroll
++            for (int tile = 0; tile < 2; ++tile) {
++                const uint4 a = __ldg((tile == 0 ? first_plane : second_plane) + qpn_activation_index(g * 4 + word, r));
++                hmma884(dot[tile], a.x, a.y, b0, b1);
++                hmma884(dot[tile], a.z, a.w, b2, b3);
++            }
++        }
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            const int col = (i & 5) | (lane & 2);
++            const int owner = (lane & 12) | (col & 3) | ((col & 4) << 2);
++            const float row_scale = __shfl_sync(0xffffffffU, scale, owner);
++#pragma unroll
++            for (int tile = 0; tile < 2; ++tile) {
++                total[tile][i] = fmaf(dot[tile][i], row_scale, total[tile][i]);
++            }
++        }
++    }
++
++    __shared__ float partial[kQpnWarps][16][32];
++#pragma unroll
++    for (int i = 0; i < 8; ++i) {
++        const int token = (i & 2) | ((lane & 16) >> 2) | (lane & 1);
++        const int col = quad_pair * 8 + (i & 5) + (lane & 2);
++        partial[warp][token][col] = total[0][i];
++        partial[warp][token + 8][col] = total[1][i];
++    }
++    __syncthreads();
++
++    const MaterializeProjectionEpilogue epilogue{layer, positions, counts, slots, scratch,
++                                                 layer_index, width, 1, min_count, max_count, value};
++    for (int token = warp; token < max_count; token += kQpnWarps) {
++        const int count = counts[0];
++        if (count < min_count || count > max_count || token >= count) { break; }
++        float sum = 0;
++#pragma unroll
++        for (int w = 0; w < kQpnWarps; ++w) { sum += partial[w][token][lane]; }
++        const auto* correction = reinterpret_cast<const QpnCorrections*>(
++            (token < 8 ? first_plane : second_plane) + kQpnHidden);
++        const int output_row = base + lane;
++        const float result = qpn_dot(sum * 0x1p-8f, weight, output_row, kQpnHidden,
++                                     input + token * kQpnHidden, correction[token % 8]);
++        epilogue.store(output_row, token, result);
++    }
++}
++
++void launch_volta_qpn(const Tensor& x, const Tensor& positions, const Tensor& counts,
++                      const Tensor& slots, DeviceLayers layers, const Tensor& key_scratch,
++                      DeviceSpan activation_scratch, ContextKVMaterializeExecutionEnvelope envelope,
++                      cudaStream_t stream) {
++    const auto bytes = sm70::qpn_workspace_bytes(kQpnHidden);
++    auto* first = static_cast<uint4*>(activation_scratch.data);
++    auto* second = reinterpret_cast<uint4*>(static_cast<std::byte*>(activation_scratch.data) + bytes);
++    const auto* input = static_cast<const __nv_bfloat16*>(x.data);
++    const int tokens = envelope.max_count;
++    using sm70::QpnCorrections;
++    sm70::qpn_prepare_kernel<kQpnHidden><<<8, 128, 0, stream>>>(
++        input, kQpnHidden, 8, first, reinterpret_cast<QpnCorrections*>(first + kQpnHidden));
++    CUDA_CHECK(cudaGetLastError());
++    sm70::qpn_prepare_kernel<kQpnHidden><<<8, 128, 0, stream>>>(
++        input + 8 * kQpnHidden, kQpnHidden, tokens - 8, second,
++        reinterpret_cast<QpnCorrections*>(second + kQpnHidden));
++    CUDA_CHECK(cudaGetLastError());
++    context_kv_sm70_qpn_kernel<<<dim3(kRows / 32, kLayers * 2), 128, 0, stream>>>(
++        input, first, second, static_cast<const int*>(positions.data),
++        static_cast<const int*>(counts.data), static_cast<const int*>(slots.data), layers,
++        static_cast<float*>(key_scratch.data), x.ne[1], envelope.min_count, tokens);
++    CUDA_CHECK(cudaGetLastError());
++}
++#endif
++
  template <int Columns, int KWarps = 8>
  using GroupedSchedule = Q8KSplitSchedule<KWarps, Columns, 1, Q8KSplitScaleAccess::Shared>;
  
-@@ -503,6 +533,31 @@ void context_kv_materialize_launch(
+@@ -499,10 +654,44 @@ void context_kv_materialize_launch(
+     const Tensor& context, const Tensor& positions, const Tensor& counts, const Tensor& state_slots,
+     const std::array<ContextKVMaterializeLayerView, kContextKVMaterializeLayers>& layers,
+     ContextKVMaterializeExecutionEnvelope envelope, ContextKVMaterializeRoute route,
+-    const Tensor& key_scratch, cudaStream_t stream) {
++    const Tensor& key_scratch, DeviceSpan activation_scratch, cudaStream_t stream) {
      const DeviceLayers device_layers = make_device_layers(layers);
      using Route                      = ContextKVMaterializeRoute;
      const bool post                  = with_shape_set([&]<bool TuringShapes>() {
++#if defined(NINFER_TIER_VOLTA)
++        if (activation_scratch.data) {
++            launch_volta_qpn(context, positions, counts, state_slots, device_layers, key_scratch,
++                             activation_scratch, envelope, stream);
++            return true;
++        }
++#else
++        (void)activation_scratch;
++#endif
 +        if constexpr (kBuildVolta) {
 +            const int active = envelope.max_count * context.ne[2];
 +            if (active <= 8 && current_device_compute_capability(0) == 70) {
@@ -6681,7 +6916,7 @@ index 85f37e885065891d097b36cb9ea3731aea4a519b..c03b37f846994a3f3dcef2647dd87ef8
      return failures;
  }
 diff --git a/tests/ops/test_context_kv_materialize.cpp b/tests/ops/test_context_kv_materialize.cpp
-index 84e50aca9c8174f0ff80e1e91e57485e2aead3e2..785ec8d59a4ab986253786d1c42cd4f3118de43d 100644
+index 84e50aca9c8174f0ff80e1e91e57485e2aead3e2..ba794d357a44cd802414031b199023a5952bbe0c 100644
 --- a/tests/ops/test_context_kv_materialize.cpp
 +++ b/tests/ops/test_context_kv_materialize.cpp
 @@ -1,6 +1,7 @@
@@ -6707,11 +6942,16 @@ index 84e50aca9c8174f0ff80e1e91e57485e2aead3e2..785ec8d59a4ab986253786d1c42cd4f3
      DeviceBuffer context_device   = to_device_bf16(context);
      DeviceBuffer positions_device = to_device_i32(positions);
      DeviceBuffer counts_device    = to_device_i32(counts);
-@@ -461,6 +465,17 @@ int main() {
+@@ -461,6 +465,22 @@ int main() {
          fixture.reset_cache();
          failures += run_case(fixture, "zero projection", 3, 3, {0, 1, 3}, {-1, 7, 2},
                               {-1, -1, -1, 2047, -1, -1, 262142, 262143, 262144}, 0, true, true);
 +        if (ops::detail::current_device_compute_capability(0) == 70) {
++            fixture.reset_cache();
++            std::vector<int> wrapped(16);
++            for (int i = 0; i < 16; ++i) { wrapped[i] = 2046 + i; }
++            failures += run_case(fixture, "Volta QPN high-range BF16", 16, 1, {16}, {7},
++                                 wrapped, 0x708U, false, false, 0x1p22f);
 +            // Only three entries of the second physical prefix are committed. BF16 inputs
 +            // cross the FP16 range while the FP64 reference and the cache projection stay finite.
 +            fixture.reset_cache();
@@ -7405,10 +7645,10 @@ index 0000000000000000000000000000000000000000..e7dca554bcb802f98408383a864404e3
 +SOFTWARE.
 diff --git a/third_party/volta/NOTICE b/third_party/volta/NOTICE
 new file mode 100644
-index 0000000000000000000000000000000000000000..c63573adb46ed99ea4a0f1f28065c13e6f32eba5
+index 0000000000000000000000000000000000000000..3b3a13f92e60b93c50e03f12ea4f7cf7e0d42a81
 --- /dev/null
 +++ b/third_party/volta/NOTICE
-@@ -0,0 +1,23 @@
+@@ -0,0 +1,28 @@
 +Volta kernels adapted from https://github.com/geoffwatts/ninfer-v100
 +Revision b37d0dd3e1163b9d802d8bccfa89918bf68d793e.
 +Apache License 2.0 (LICENSE). Volta MMA fragment addressing originates in
@@ -7432,6 +7672,11 @@ index 0000000000000000000000000000000000000000..c63573adb46ed99ea4a0f1f28065c13e
 +src/ops/linear/topk/q4/v100/small.cu from the same ninfer-volta revision.
 +The release adapter decodes group scales in FP32 and preserves its public
 +BF16 input, mapped IDs and scratch contract.
++
++The two-tile Q8 context K/V projection uses the warp layout of
++src/ops/kv_cache/context_materialize/volta.cuh from the same ninfer-volta
++revision. The release adapter reads the public row-split format and applies
++each Q8 group scale in FP32.
 
 base-commit: b38f001951f94dfc252dd65b0d1f9b55705c2f54
 -- 

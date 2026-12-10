@@ -1,0 +1,64 @@
+# Changelog
+
+## Unreleased
+
+### 27B DFlash2 context K/V
+
+Added native SM70 Q8 projection for single-sequence context commits with 9–16
+columns. The kernel reuses each Q8 weight group across two eight-token tiles,
+applies group scales in FP32, and uses the existing activation corrections for
+BF16 values that require FP32. It reads the existing row-split weights and
+preserves the BF16 cache layout, ring indexing, and validity checks. Callers
+with only the original scratch capacity continue through the existing path.
+
+| PG500-216 measurement | v14 | Candidate |
+| --- | ---: | ---: |
+| Width-16 context operation, median of three CUDA Graph timings | 559.36 µs | 339.89 µs |
+| 8K trace, context projection, staging, and key postprocessing | 0.615 ms/round | 0.370 ms/round |
+| Mean client decode across two cold 8K prompts, 300 output tokens each | 45.90 tok/s | 46.05 tok/s |
+
+The FP64 operation suite passed, including high-range BF16 input, wrapped cache
+positions, and graph replay. The native projection and staging kernels both
+reported `STACK:0 LOCAL:0`. The matched requests returned identical text and
+had identical round and acceptance counts. The regenerated mail patch applied
+to a fresh checkout of `b38f0019` and built for native SM70 there.
+
+The qualification logs and trace are under `.work/runs/wave1-recheck`.
+The matched v14 request control is under `.work/runs/wave1-http/conv-v14`.
+
+### 27B drafter convolution preparation audit
+
+Closed the convolution preparation investigation after matching the donor's
+activation staging, control projection, and reduction to the v14 trace.
+Including RMSNorm on both sides, the preparation cost was 0.691 ms per round
+on v14 and 0.505 ms on the donor. The 0.186 ms gap is below the roadmap's
+0.2 ms cutoff.
+
+The two native MMA trials were slower in isolated width-eight tests. The
+FP32 row-reduction trial passed the operation suite and saved 0.013 ms per
+round in the projection and reduction, with effectively identical total GPU
+time per traced round. The release keeps its existing convolution route.
+Trial evidence is under `.work/runs/wave1-{conv-micro,http,recheck,conv-rows}`.
+
+### Prefill chunk and 35B proposal-head benchmarks
+
+Completed Wave 0. Chunk 4096 improved cold prefill by about 5.1% on 27B and
+by 3.4–5.6% on 35B across the tested 8K and 32K prompts. Peak VRAM increased
+by 310 MiB and 3,276 MiB, respectively. The 35B indexed DFlash2 head improved
+client decode by 0.9% at 8K, 4.4% at 32K, and 3.2% on the short reasoning
+prompt. Each of the four matched request pairs returned identical text.
+[Configuration benchmarks](results/configuration-parity.md)
+
+### README long-context benchmarks
+
+Refreshed the primary cold and warm tables at 32K, 65K, and 128K with the
+current native SM70 build. The new patched runs used chunk 4096 on both models
+and the indexed adaptive DFlash2 head on 35B. The tables label the earlier
+stock and donor controls, and the linked data retains the previous patched
+runs for comparison. [Long-context benchmarks](README.md#long-context-benchmark)
+
+Added a copy-decode column for the patched build at all three context depths.
+The cold source-copy requests require 512 tokens matching the source and
+accepted n-gram drafts. The results record the client decode rate and draft
+counts for the 27B copy drafter and 35B context lookup.
+[Copy-decode measurements](results/sm70-decode/long-context-copy.json)

@@ -6,18 +6,20 @@ The patch adds dense INT8 prefill for Qwen3.8-27B, sparse FP8 prefill for Qwen4-
 
 ## Long-context benchmark
 
-Each cell reports **prefill / decode** in tokens per second on one 32 GiB Tesla PG500-216. Each engine ran one cold request per model and depth with identical input token IDs, a 2,048-token prefill chunk, CUDA Graphs, one active sequence, and exactly 1,000 output tokens. Prefill uses the engine's logged compute time. Decode measures the client interval after the first streamed text through stream completion.
+Each prose cell reports **prefill / decode** in tokens per second on one 32 GiB Tesla PG500-216. For the prose comparison, each engine ran one cold request per model and depth with identical input token IDs, CUDA Graphs, one active sequence, a 133,120-token context limit, and exactly 1,000 output tokens. Prefill uses the engine's logged compute time. Decode measures the client interval after the first streamed text through stream completion.
 
-The speculation settings come from the production profiles. 27B uses adaptive MTP with up to three drafts and the optimized head. 35B uses adaptive DFlash2 with up to seven drafts, the full head, and context lookup with an eight-token match and up to seven drafts. The benchmark uses fresh prefixes and a 133,120-token context limit on each engine.
+The current patched runs used chunk 4096 on both models. The 27B runs used adaptive MTP K3 with the optimized head. The 35B runs used adaptive DFlash2 K7 with the indexed head, confidence floor 0.5, and eight-token context lookup with up to seven drafts. The retained stock and donor controls used chunk 2048 and the full 35B proposal head. [Configuration experiments](results/configuration-parity.md)
 
-| Model | Prompt tokens | `ninfer-volta` | `ninfer-all` | `ninfer-volta-patch` |
-|---|---:|---:|---:|---:|
-| 27B | 32,768 | 836.42 / 51.66 | 292.14 / 14.12 | 780.18 / 48.33 |
-| 27B | 65,536 | 741.14 / 51.32 | 264.67 / 14.21 | 688.14 / 48.52 |
-| 27B | 131,072 | 603.17 / 42.72 | 224.16 / 12.31 | 560.94 / 43.55 |
-| 35B | 32,768 | 3,308.36 / 125.79 | 2,159.33 / 86.85 | 2,898.51 / 107.89 |
-| 35B | 65,536 | 3,115.85 / 117.86 | 2,137.04 / 82.87 | 2,841.54 / 102.85 |
-| 35B | 131,072 | 2,889.66 / 113.49 | 2,098.21 / 81.82 | 2,689.04 / 101.17 |
+| Model | Prompt tokens | `ninfer-volta` control | `ninfer-all` control | `ninfer-volta-patch` current | Patched copy decode, tok/s |
+|---|---:|---:|---:|---:|---:|
+| 27B | 32,768 | 836.42 / 51.66 | 292.14 / 14.12 | 825.90 / 48.26 | 10.40 |
+| 27B | 65,536 | 741.14 / 51.32 | 264.67 / 14.21 | 729.23 / 48.43 | 10.32 |
+| 27B | 131,072 | 603.17 / 42.72 | 224.16 / 12.31 | 593.73 / 43.46 | 10.07 |
+| 35B | 32,768 | 3,308.36 / 125.79 | 2,159.33 / 86.85 | 3,032.21 / 110.46 | 327.18 |
+| 35B | 65,536 | 3,115.85 / 117.86 | 2,137.04 / 82.87 | 2,960.56 / 105.66 | 320.56 |
+| 35B | 131,072 | 2,889.66 / 113.49 | 2,098.21 / 81.82 | 2,791.64 / 106.17 | 306.07 |
+
+**Copy decode** uses a separate cold request that seeds the assistant with the opening of a Python file and asks it to continue the copy. It uses the prompt depths above and requires exactly 512 output tokens matching the source. The 27B path uses a 12-token minimum match and drafts up to 15 tokens. The 35B path uses eight-token context lookup and drafts up to seven tokens. The linked measurements include the drafted and accepted counts. [Copy measurements and output checks](results/sm70-decode/long-context-copy.json)
 
 The 27B donor uses a repack of the same weights. The 35B donor uses its archived neroued weights and embedded table. Both `ninfer-all` builds use the same 35B WaveCut artifact with an attached DFlash2 drafter and the external IQ4_NL table in RAM. [Per-request timings, prompt fingerprints, and launch flags](results/sm70-decode/long-context.json)
 
@@ -25,18 +27,18 @@ The 27B donor uses a repack of the same weights. The 35B donor uses its archived
 
 Each engine primes the same prompt with an eight-token generation, then immediately repeats the prompt for 1,000 output tokens. The runner verifies that the engine recomputes at most 512 prompt tokens. **Sustained decode** is the client rate from first streamed text to completion. **Peak decode** is the highest engine rate over a complete one-second reporting interval during that request.
 
-Each cell reports **sustained / peak decode** in tokens per second.
+Each cell reports **sustained / peak decode** in tokens per second. Each engine uses the same chunk and proposal settings as in the cold table above.
 
-| Model | Prompt tokens | `ninfer-volta` | `ninfer-all` | `ninfer-volta-patch` |
+| Model | Prompt tokens | `ninfer-volta` control | `ninfer-all` control | `ninfer-volta-patch` current |
 |---|---:|---:|---:|---:|
-| 27B | 32,768 | 52.80 / 62.00 | 14.06 / 22.00 | 52.13 / 64.00 |
-| 27B | 65,536 | 46.00 / 57.00 | 13.77 / 20.00 | 46.60 / 58.00 |
-| 27B | 131,072 | 43.11 / 55.00 | 12.73 / 20.00 | 44.81 / 54.00 |
-| 35B | 32,768 | 121.38 / 133.00 | 91.07 / 110.00 | 103.75 / 108.00 |
-| 35B | 65,536 | 117.40 / 129.00 | 60.73 / 88.00 | 104.03 / 116.00 |
-| 35B | 131,072 | 114.78 / 129.00 | 60.14 / 85.00 | 105.46 / 111.00 |
+| 27B | 32,768 | 52.80 / 62.00 | 14.06 / 22.00 | 51.51 / 65.00 |
+| 27B | 65,536 | 46.00 / 57.00 | 13.77 / 20.00 | 46.29 / 58.00 |
+| 27B | 131,072 | 43.11 / 55.00 | 12.73 / 20.00 | 44.77 / 51.00 |
+| 35B | 32,768 | 121.38 / 133.00 | 91.07 / 110.00 | 108.82 / 111.00 |
+| 35B | 65,536 | 117.40 / 129.00 | 60.73 / 88.00 | 111.63 / 132.00 |
+| 35B | 131,072 | 114.78 / 129.00 | 60.14 / 85.00 | 103.26 / 122.00 |
 
-At 128K on `ninfer-volta-patch`, the time to first text fell from 233.70 s cold to 0.14 s warm on 27B and from 48.77 s to 0.69 s on 35B. The warm 35B release engines recomputed the final 512 prompt tokens from their retained checkpoints. [Cache hits, first-token times, and decode samples](results/sm70-decode/long-context-warm.json)
+At 128K on `ninfer-volta-patch`, warm replay reduced time to first text from 220.79 s to 0.40 s on 27B and from 46.98 s to 0.60 s on 35B. The patched 35B replay recomputed 512 prompt tokens. [Cache hits, first-token times, and decode samples](results/sm70-decode/long-context-warm.json)
 
 ## Apply and build
 
@@ -65,13 +67,16 @@ The build targets native SM70 with PTX disabled. The server binary is `.work/nin
 
 ## Reproduce the long-context benchmark
 
-Build an unpatched `ninfer-all` server from the same upstream commit in `.work/baseline`. The PG500 runner uses the pinned local model artifacts, the archived `ninfer-volta` runtime, and the same prompt token IDs on all three engines. Use the 35B qualification artifact with its attached DFlash2 drafter. [Artifact preparation](qualification/dflash-replay.md) · [Prompt fixtures](qualification/long-context-prompts.json.gz)
+The prose measurements use pinned prompt token IDs at 32,768, 65,536, and 131,072 tokens. Use the 35B qualification artifact with its attached DFlash2 drafter. [Artifact preparation](qualification/dflash-replay.md) · [Prompt fixtures](qualification/long-context-prompts.json.gz)
 
 ```bash
-python3 qualification/window.py .work/runs/long-context -- \
-  python3 qualification/long_context.py --stock .work/baseline --patched .work/ninfer-all-sm70
+python3 qualification/window.py .work/runs/long-context-current -- \
+  python3 qualification/long_context.py --patched .work/ninfer-all-sm70 \
+    --cases 27b-patched 35b-patched --prefill-chunk 4096 --indexed-draft-head --draft-min-p 0.5
 ```
 
-The wrapper takes an idle GPU window, runs the benchmark, and restores the original serving profile with a generation check. It is configured for the PG500 qualification host and its llama-swap service.
+For the copy column, use a new evidence directory, set `--cases 35b-patched 27b-patched`, and add `--copy --depths 32768 65536 131072`. The runner checks source fidelity and accepted n-gram drafts for every request.
 
-For the warm-cache comparison, use a new evidence directory and add `--warm-cache --depths 32768 65536 131072` to the runner arguments.
+For warm replay, give each run a new evidence directory and add `--warm-cache`. To reproduce the retained controls, use `--cases 27b-stock 35b-stock 27b-volta 35b-volta` with the default chunk and proposal settings and pass the stock build as `--stock .work/baseline`.
+
+The wrapper takes an idle PG500 window and verifies the original llama-swap profile with a generation check after the run.

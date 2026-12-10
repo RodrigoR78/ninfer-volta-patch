@@ -65,9 +65,15 @@ Derived directly from the retained Nsight SQLite files (`CUPTI_ACTIVITY_KIND_KER
 | Causal INT8 attention | `small_t_sm70_i8` + reduce | 3.13 | `staged_i8` + merge + `write_i8` + prep | 2.19 | **0.95** | D4 |
 | Drafter SWA | `sliding_window_attention_split_partial` (5/rnd, 196 µs) | 1.05 | `sliding_window_attention_volta_gqa` (62 µs) | 0.31 | **0.74** | **D1 (27B scope — new)** |
 | Q4 proposal top-k | `q4_quad_topk` (1,267 µs) | 1.27 | `q4_mapped_volta_qpn_topk` (575 µs) | 0.58 | **0.69** | **D8a (new)** |
-| Drafter context K/V | `context_kv_grouped_kernel` (608 µs) | 0.61 | `context_kv_volta_qpn_kernel` (79 µs) | 0.08 | **0.53** | **D8b (new)** |
-| Drafter conv prepare | `dynamic_grouped_conv_prepare_{partial,reduce}` (10/rnd) | 0.62 | fused (not in top-44) | ~0 | **~0.5** | **D8c (new)** |
+| Drafter context K/V | `context_kv_grouped_kernel` (608 µs) | 0.61 | `context_kv_volta_qpn_kernel` (79 µs) | 0.08 | **0.53** | [Completed](CHANGELOG.md#27b-dflash2-context-kv) |
+| Drafter conv prepare | `dynamic_grouped_conv_prepare_{partial,reduce}` (10/rnd) | 0.62 | `stage_bf16_to_gm` + `volta_control_projection_impl` + `reduce_kernel` | 0.44 | **0.18** | [Trace audit](CHANGELOG.md#27b-drafter-convolution-preparation-audit) |
 | GDN record + fold | `recurrent_record` + `recurrent_fold` | 1.55 | `recurrent_record_v100_sub8` + `linear_fold` | 1.16 | **0.4** | D8d (new, low) |
+
+The Wave 1 context K/V path reduced the 27B projection from `607.87` to
+`334.16 µs` per traced round. Including activation preparation and key
+postprocessing, the path fell from `0.615` to `0.370 ms/rnd`. The donor
+projection is `79 µs`, so further work can target the remaining
+`0.255 ms/rnd` projection gap. [Qualification](CHANGELOG.md#27b-dflash2-context-kv)
 
 QPN per-call (patched vs donor, same grid): gate/up `1088×512` `148.8 vs 141.7 µs`; down `160×512` `113.3 vs 110.3`; FP8 GDN in `512×256 vs 512×128` `106.2 vs 103.1`; `T=8` gate/up `1088×256` `206.9 vs 201.1`; `448×256` `94.5 vs 97.1`. Donor's 256-thread variants use `REG:81` (we cap at 62). Hypothesis to test in D6: the gap is the activation-operand layout (donor consumes group-major `_to_gm` activations written by the producer), not warp count — so measure D6 *after* D3.
 
@@ -98,7 +104,7 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
 - **Expected gain**: **`-0.65 to -0.75 ms/rnd` on 35B DFlash2** (+4–7% decode on 8K+, and **major speedup on `< 2,048` short prompts / reasoning** where `sm70_causal.cuh` currently never runs).
 - **Evidence & root cause**:
   - In `src/models/qwen4_exp/executor.cpp` (`full_ring` check) and `src/ops/softmax_attention/sliding_window/sm70_causal.cuh`, our SM70 route requires **`w <= 6` and `position >= 2048`** and uses a scalar SIMT `fmaf` loop without GQA head sharing.
-  - Under `--draft-tokens 7`, proposal width is **`w = 7`**, so `w <= 6` fails on every 7-token proposal! In the final v14 35B 8K trace, upstream emulated `sliding_window_attention_split_partial_kernel` (`reg=192`) is still the **#4 heaviest kernel overall**: `735` calls × `158.5 µs` = **4.07% of total GPU time** (`~0.79 ms` per `w=7` round). Short prompts (`58`, `92`, `1,894` tokens) and fixed-width fused graphs also fall back 100% of the time.
+  - The proposal includes the anchor, so under `--draft-tokens 7` its maximum width is **`w = 8`**. Both `w=7` and `w=8` miss the existing `w <= 6` route. In the final v14 35B 8K trace, `sliding_window_attention_split_partial_kernel` (`reg=192`) is the **#4 heaviest kernel overall** at `735` calls × `158.5 µs` (**4.07%** of total GPU time, `~0.79 ms/rnd`). Short prompts (`58`, `92`, `1,894` tokens) and fixed-width fused graphs also use the fallback.
   - Donor's `.work/donor/src/ops/softmax_attention/sliding_window/volta.cuh` uses `HMMA.884` across `q16/kv2` GQA heads (`REG:122 STACK:0`) for context tiles + exact FP32 on the live causal query tile, running in **`16.1 µs/call` (short) and `25.3 µs/call` (full 2K ring)**.
 - **Implementation steps**:
   1. Inspect `.work/donor/src/ops/softmax_attention/sliding_window/volta.cuh` vs `src/ops/softmax_attention/sliding_window/{launch.cu,sm70_causal.cuh}`, keeping `ninfer-all`'s BF16 history K/V ring layout, wrapped ring indexing, and `valid_columns` padding contract.
@@ -109,12 +115,12 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
 - **Budget**: Low–Medium (~25K context tokens; loader + Q8 QPN kernel).
 - **Expected gain**: **`-2.3 to -2.5 ms/rnd` on 27B DFlash2** (ledger §1b: `5.14 → 2.61 ms/rnd`; note `q8_row_projection` runs **15 calls/rnd**, not 5 — include every drafter Q8 projection, not just `down`).
 - **Evidence & root cause**:
-  - In v14 `27b-patched-dflash2`, the 5-layer DFlash2 drafter MLP takes `455.7 µs/call` in `q8_qpn_swiglu_kernel` (4.7%, `blk=128`) + `333.8 µs/call` in row-major `q8_row_projection` (3.5%, `blk=256`) = **`789.5 µs/layer` (`3.95 ms/rnd`)**.
+  - In v14 `27b-patched-dflash2`, each of the five drafter layers runs `q8_qpn_swiglu_kernel` at `455.7 µs` and three row-major `q8_row_projection` calls at `T=8`: down (`K=17408`, `333.8 µs`), attention output (`K=4096`, `94.9 µs`), and joined Q/K/V (`K=5120`, `143.3 µs`). Together they account for `5.14 ms/rnd`.
   - In `27b-volta-dflash2`, donor's prepacked `volta_q8_qpn_kernel` (`.work/donor/src/ops/linear/kernels/volta/q8_qpn.cuh`) runs `gate_up` in **`225.7 µs`** (`grid=1088, blk=128, reg=63`) and `down` in **`172.1 µs`** (`grid=160, blk=512, reg=64`) = **`397.8 µs/layer` (`1.99 ms/rnd`)** — **2.0× faster**.
 - **Implementation steps**:
   1. Compare `src/ops/linear/sm70/{sm70_q8_swiglu.cu,sm70_narrow_rows.cu}` and `src/models/qwen3_5/load/storage_trades.cpp` against `.work/donor/src/ops/linear/kernels/volta/q8_qpn.cuh`.
   2. Pack distinct, device-resident 27B DFlash2 Q8 `down` weights into 32-row QPN panels on upload/restore (preserving raw artifact bytes on disk and suspend/resume compatibility), and port donor's `HMMA.884` Q8 QPN `gate_up` + split-K `down` tile loops (`STACK:0`).
-  3. *Bonus check during D2*: Inspect which of 35B's `q8_row_projection` calls (**15.7% of 35B GPU time**, `20,580` calls across `grid=1024/512/256`) run at `T >= 2` (`w=7` draft / `T=2..8` verify) and qualify for packed Q8 `HMMA.884`.
+  3. *35B trace check*: All `20,580` calls to `q8_row_projection` in the retained adaptive 8K trace used `T >= 2`. There were `11,060 / 5,180 / 3,220 / 700 / 280 / 140` calls at `T=2/3/4/5/6/8`. The demangled kernels use `K=2048` or `4096`. Benchmark those shapes separately before selecting a packed route.
   4. **Gate**: `test_q8_a16` + `linear_swiglu/test_q8_a16` (including width-8 high-finite-input FP64 sentinel checks), `model_suspend.py`, and `--cases 27b-patched-dflash2`.
 
 ### `[ ]` D3. Fuse Fixed-8-Column `qpn_prepare` into Upstream Norm & Activation Epilogues (27B All Modes)
@@ -164,22 +170,20 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
   3. **Gate**: `test_volta_nvfp4_qpn`, `test_volta_fp8_qpn`, `build_qpn_microbench.py`, then `--cases 27b-patched-dflash2 27b-patched-mtp`.
 
 ### `[ ]` D7. 35B Adaptive Verification Window Floor (`K_min`) + Zero-Spill `Q6` Fused Top-K Head + Decode QSA
-- **Budget**: Low for `D7a` and `D7d(b)` (~10K tokens); Medium for `D7b` (~25K tokens, separate sub-commit). `D7c` retracted.
+- **Budget**: Low for `D7a` (~10K tokens); Medium for `D7b` (~25K tokens, separate sub-commit). `D7c` retracted.
 - **Expected gain**: **`+5–8%` 35B long-context decode (`D7a`)**, **`-0.45 to -1.1 ms/rnd` (`D7b` + `D7d`, head is `2.16 ms/rnd` today)**.
 - **Sub-tracks**:
-  - **D7a — 35B SM70 Minimum Verification Width (`K_min = 2` or `3`)**: In `results/sm70-decode/long-context.json`, **54–63% of patched 35B rounds only verify 1 draft token** (`rounds_per_window = [304, 42, 216, 0, ...]`), whereas donor verifies 3 tokens on 72–93% of rounds (`517` vs `562` rounds for 1,000 tokens). Because Volta `HMMA.884` single-tile (`m <= 8`) target verification latency is nearly flat from `T=2` to `T=4` while the drafter already paid for `w=7`, clamping the post-confidence verification width on single-sequence SM70 DFlash2 to `min(drafts, max(2, confident_width))` (or `max(3, ...)` when top-2 draft prob exceeds a lower floor like `0.25`) can cut ~35–45 rounds per 1,000 tokens with zero kernel changes.
+  - **D7a — 35B SM70 Minimum Verification Width (`K_min`)**: The unconditional two-draft verification floor at confidence 0.5 dropped 8K prose from **103.70 to 97.55 client tok/s** in matched 300-token requests. It saved two rounds across both prompts (330 to 328). Reasoning ran at 214.76 versus 213.93 tok/s. Keep the current policy while testing confidence-conditional floors or long-context cases. The request metric `rounds_per_window` counts the proposal steps before the confidence limit and width planner. Instrument actual verification widths before using this histogram to justify a floor. Evidence is in `.work/runs/wave1-http/floor-{v14,candidate}`.
   - **D7b — Zero-Spill (`STACK:0`) `Q6_G64_FP16` Panel Head + Fused Proposal Top-K**: `small_project_kernel<Q6Decoder>` is the **#1 single 35B kernel (11.14%, `1,085.4 µs/call`**, ~366 GB/s = 41% of HBM2). The earlier Q6 32-row panel trial hit `STACK:160` when outlining overflow correction and still wrote all 248,320 logits before sorting during full-head proposals. Fix `STACK:0` with 4-warp `__ldcs` streaming (guarded for full-head / non-gather mode per `review.md`) and fuse register bitonic top-16 (like donor's `567 µs` FP8 top-k head) to save `~0.45–0.50 ms/rnd`.
-  - **D7d — Remove the second full Q6 head pass per round (new)**: the v14 35B trace runs `small_project<Q6Decoder>` `7760×256` **twice per round** (294 calls / 148 rounds, `2.16 ms/rnd`). Determine which call is the `--full-draft-head` proposal vs target verification. Options: (a) fuse proposal top-k into the target head pass when the proposal input row is already part of the verify batch; (b) benchmark `--adaptive-mtp` with the indexed head (`MTP K2 indexed` already reached `114.68 tok/s` > donor-ref `115.51` within noise) and, if quality/acceptance holds, document indexed as the recommended 35B production setting. (b) is zero-code — do it first.
+  - **D7d — Remove the second full Q6 head pass in full-head mode**: The v14 35B trace runs `small_project<Q6Decoder>` (`7760×256`) twice per round for `2.16 ms/rnd`. Determine whether the target's head pass can also produce proposal top-k when the proposal input row is part of the verification batch. The indexed-head configuration comparison is complete. [Benchmarks](results/configuration-parity.md#35b-adaptive-dflash2-proposal-head)
   - **~~D7c~~ — RETRACTED (2026-12-10)**: the v14 35B trace shows patched decode QSA (`sparse_attention_kernel` 42.7 µs + select/score/append) totals **`0.82 ms/rnd`** vs donor's `sparse_gqa_volta_hmma_kernel` 108.6 µs + indexer **`1.90 ms/rnd`**. The `149 → 43 µs` claim below was from an older trace. Do **not** port donor decode QSA; keep `P1` prefill-only. Original note kept for history:
   - *(historical)* **D7c — Enable SM70 `HMMA.884` QSA Sparse Attention on Decode (`tokens < 64`)**: `src/ops/sparse_attention/sparse_attention.cu` currently gates `sparse_attention_volta_fp8` on `tokens >= 64`! All 35B decode calls (`tokens = 1..8`) fall back to upstream scalar/split `sparse_attention_kernel`. Donor's split-K `HMMA.884` QSA decode cuts latency `149 → 43 µs/call` (`-1.06 ms/rnd` across 10 QSA layers). Pair directly with `P1` below.
 
-### `[ ]` D8. Small Drafter/Glue Kernels Missed by the First Plan (27B DFlash2 `~2.2 ms/rnd`, 35B `~0.5–0.9 ms/rnd`)
+### `[ ]` D8. Small Drafter/Glue Kernels Missed by the First Plan (27B DFlash2 `~1.1 ms/rnd`, 35B `~0.5–0.9 ms/rnd`)
 - **Budget**: Low each (~10–15K tokens per sub-item; one kernel, one commit).
 - **Evidence**: §1b ledger. None of these were in D1–D7.
 - **Sub-tracks** (ordered by gain/effort):
   - **D8a — 27B Q4 proposal top-k** (`-0.69 ms/rnd`): `q4_quad_topk` 1,267 µs vs donor `q4_mapped_volta_qpn_topk` 575 µs (fused QPN projection + register top-k on panel-packed Q4). Must keep the global-ID tie ordering required by `AGENTS.md` at every verification width.
-  - **D8b — 27B drafter context K/V** (`-0.53 ms/rnd`): `context_kv_grouped_kernel` 608 µs vs donor `context_kv_volta_qpn_kernel` 79 µs (7.7×). Likely a row-major projection that should use the packed QPN panels the loader already builds.
-  - **D8c — 27B drafter `dynamic_grouped_conv_prepare_{partial,reduce}`** (`~-0.5 ms/rnd`, 10 launches/rnd): find donor equivalent (`grep -rn conv .work/donor/src/models/*dflash*`); likely fused into a QPN epilogue.
   - **D8d — GDN `recurrent_record` / fold** (`-0.4 ms/rnd` 27B): compare with donor `recurrent_record_v100_sub8_kernel` (sub-8-token specialisation) and `linear_fold_kernel`.
   - **D8e — 35B residual stock GGUF Q8_0 vec matvec** (`-0.5 to -0.86 ms/rnd`): `gguf::detail::vec::kernel<ggml_type 8, T=1|2>` still launches 32×/rnd at 27 µs (`grid 256`, `blk 128`, plus `T=2` variant). Identify the tensors (`--mode tests` with `NINFER_LOG` or a breakpoint on dispatch) and route them through the existing packed Q8 narrow path.
 - **Gate**: per-op unit test + FP64 reference, `STACK:0`, then single `--cases` run; re-derive §1b.
@@ -187,12 +191,6 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
 ---
 
 ## 3. Priority Tier 2 — High-ROI Prefill Optimizations
-
-### `[ ]` P0. Zero-Code Configuration Parity Probe (do before P1–P4)
-- **Budget**: Very low (~5K tokens; one GPU window, no build).
-- **Why**: the 35B donor reference ran **chunk 4096**; ours runs chunk 2048, and P3b already suspects 27B benefits too. Without this, prefill items may be chasing a config delta.
-- **Steps**: in one window, run patched 27B and 35B 8K + 32K cold prefill at `--prefill-chunk 2048` vs `4096` (`NINFER_PREFILL_ALIGN=0`), recording peak memory from the 100 ms sampler. Also record `nvidia-smi --query-gpu=clocks.sm,clocks.mem,power.draw,clocks_throttle_reasons.active` in the sampler for both arms — on the 150 W PG500 a lower-power kernel mix can run at higher SM clocks, which would explain the uniform 3–5% per-call QPN deficit in §1b.
-- **Outcome**: report gaps at matched chunk size; if 4096 fits on 32 GiB with the release defaults, note it as a deployment recommendation (server config is upstream-owned — do not change defaults in the patch).
 
 ### `[ ]` P1. 35B Sparse QSA `BlockUnion` (8-Query KV Sharing) + Transposed `V_t` (`526 ms → ~201 ms` at 8K)
 - **Budget**: Medium (~30K context tokens; `src/ops/sparse_attention/volta.cu`).
@@ -242,9 +240,10 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
 
 ## 4. Recommended Execution Order (Best Gain-per-Token-Spent)
 
+The chunk-size and indexed-head configuration probes are complete. [Wave 0 benchmarks](results/configuration-parity.md)
+
 | Wave | Tasks | Target Milestone | Validation Scope |
 | --- | --- | --- | --- |
-| **Wave 0** *(zero-code, one window)* | **`P0`** (chunk 4096 + clock/power sampling) → **`D7d(b)`** (35B indexed-head adaptive benchmark) | Correct the scoreboard baselines before kernel work | One `window.py` run |
-| **Wave 1** *(Fastest wins, minimal files)* | **`D2`** (27B drafter Q8, `-2.5 ms`) → **`D1`** (SWA for 35B **and** 27B drafter, `-0.7 ms` each) → **`D8a/b/c`** (27B Q4 top-k, context K/V, conv prepare, `-1.7 ms`) → **`D7a`** (35B `K_min` window floor) | **27B DFlash2 `45.9 → ~53 tok/s`** (gap `10.7 → ~5.8 ms/rnd`); **35B DFlash2 `103.9 → ~110 tok/s`** | Op unit tests + single-case `decode.py` per task |
+| **Wave 1** *(Fastest wins, minimal files)* | **`D2`** (27B drafter Q8, `-2.5 ms`) → **`D1`** (SWA for 35B **and** 27B drafter, `-0.7 ms` each) → **`D8a`** (27B Q4 top-k) → **`D7a`** (35B `K_min` window floor) | **27B DFlash2 `45.9 → ~53 tok/s`** (gap `10.7 → ~5.8 ms/rnd`); **35B DFlash2 `103.9 → ~110 tok/s`** | Op unit tests + single-case `decode.py` per task |
 | **Wave 2** *(Core decode & prefill parity)* | **`D3`** (27B fused `qpn_prepare` in RMSNorm/SwiGLU) → **`D6`** (re-measure QPN per-call gap after D3) → **`D4`** (27B staged INT8 decode attn) → **`D8e`** (35B stock Q8_0 vec) → **`P1`** (35B `BlockUnion` QSA prefill only; D7c retracted) | **27B MTP `~52–53 tok/s` (~98% donor)**, **27B DFlash2 `~55–57 tok/s` (>93% donor)**, **35B 8K prefill `~3,350+ tok/s`** | Op tests + 48-step forced logits + single-arm Nsight trace |
 | **Wave 3** *(MoE & long-context ceiling)* | **`D5`** (35B 4-warp 8-CTA/SM NVFP4 MoE decode) → **`P2`** (35B `HMMA.884` NVFP4 MoE prefill) → **`P3`** (27B `vec4` epilogue, GDN HMMA gating/prepare, gather prefill) → **`D7b`** (35B `Q6` `STACK:0` top-k head) | **Full donor parity across 27B & 35B prefill + decode (`v15` mail patch)** | Clean-clone `0001-volta-prefill.patch` build + full `AGENTS.md` qualification matrix |
