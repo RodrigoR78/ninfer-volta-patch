@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Cold prefill and 1000-token generation on the production speculation profiles."""
+"""Cold and warm-cache generation on the production speculation profiles."""
 import argparse
 import gzip
 import hashlib
@@ -37,7 +37,20 @@ def configure(folder, model, arm, args):
     flags[flags.index("--prefill-chunk") + 1] = "2048"
     if model == "35b":
         flags += ["--lookup-ngram", "8", "--lookup-draft-tokens", "7"]
+    if args.warm_cache:
+        flags[flags.index("--no-prefix-reuse")] = "--prefix-reuse"
+        flags += ["--stats-interval", "1s"] if arm == "volta" else ["--log-stats-interval-ms", "1000"]
     return binary, flags
+
+
+def decode_intervals(events, done):
+    """Take complete engine reporting intervals inside the measured decode."""
+    end_ms = done["timestamp_unix_ms"]
+    start_ms = end_ms - 1000 * done["timings_seconds"]["decode"]
+    return [event for event in events if event["event"] == "throughput"
+            and 0.95 <= event["interval_seconds"] <= 1.05
+            and event["timestamp_unix_ms"] - 1000 * event["interval_seconds"] >= start_ms
+            and event["timestamp_unix_ms"] <= end_ms]
 
 
 def run(root, case, args, fixtures, rows):
@@ -65,6 +78,10 @@ def run(root, case, args, fixtures, rows):
                 if body["max_tokens"] != OUTPUT:
                     raise ValueError("Wrong output limit")
                 print(f"Measuring {ENGINES[arm]} {model} at {depth:,} tokens", flush=True)
+                if args.warm_cache:
+                    prime = measure.request(folder, endpoint, {**body, "max_tokens": 8}, ids=ids,
+                                            label=f"{depth}-prime", timeout=1800)
+                    measure.save(folder / f"{depth}-prime.json", prime)
                 row = measure.request(folder, endpoint, body, ids=ids, label=str(depth), timeout=1800)
                 events = [json.loads(line) for line in (folder / "requests.jsonl").read_text().splitlines()]
                 done = [e for e in events if e["event"] == "request_done"][-1]
@@ -83,14 +100,25 @@ def run(root, case, args, fixtures, rows):
                            finish=done["result"]["finish_reason"],
                            client_decode_tps=(row["output"] - 1) / (row["wall_s"] - row["ttft_s"]),
                            speculative=speculation, endpoint=endpoint)
+                if args.warm_cache:
+                    intervals = decode_intervals(events, done)
+                    row["decode_intervals"] = [
+                        {"seconds": e["interval_seconds"], "committed_tokens": e["tokens"]["committed_decode"]}
+                        for e in intervals]
+                    row["peak_decode_tps"] = max(
+                        (e["committed_tokens"] / e["seconds"] for e in row["decode_intervals"]), default=None)
                 measure.save(folder / f"{depth}.json", row)
                 print(f"{case} {depth}: {row['prefill_tps']:.2f} prefill, {row['client_decode_tps']:.2f} "
                       f"client decode tok/s, {row['output']} output, {speculation['rounds']} rounds",
                       flush=True)
-                if (row["cached"], row["computed"], row["prompt_tokens"], row["output"],
-                    row["backend"], row["finish"], row["tokens_sha256"]) != (
-                        0, depth, depth, OUTPUT, expected, "output_limit", digest):
-                    raise ValueError(f"Cold request, generation or token proof mismatch at {folder / str(depth)}")
+                if (row["prompt_tokens"], row["output"], row["backend"], row["finish"], row["tokens_sha256"]) != (
+                        depth, OUTPUT, expected, "output_limit", digest):
+                    raise ValueError(f"Generation or token proof mismatch at {folder / str(depth)}")
+                cache_ok = row["cached"] >= depth - 512 if args.warm_cache else row["cached"] == 0
+                if not cache_ok or row["cached"] + row["computed"] != depth:
+                    raise ValueError(f"Cache mismatch at {folder / str(depth)}: {row['cached']} cached")
+                if args.warm_cache and row["peak_decode_tps"] is None:
+                    raise ValueError(f"No complete decode intervals at {folder / str(depth)}")
                 if ((reported != expected and not alias) or not speculation["rounds"] or
                     (policy, startup["speculative_draft_window"], startup["proposal_head"]) !=
                         ("adaptive", WIDTH[model], head)):
@@ -111,8 +139,11 @@ def main():
     parser.add_argument("--patched", type=Path, default=WORK / "decode-v14-final")
     parser.add_argument("--dflash35", type=Path, default=WORK / "35b-qualification-dflash2.ninfer")
     parser.add_argument("--fixtures", type=Path, default=measure.HERE / "long-context-prompts.json.gz")
+    parser.add_argument("--warm-cache", action="store_true", help="prime each prompt and measure its repeat")
     args = parser.parse_args()
     measure.LIMIT = 133120
+    if args.warm_cache:
+        os.environ["NINFER_PREFILL_ALIGN"] = "0"
     with gzip.open(args.fixtures, "rt") as stream:
         fixtures = {(row["model"], row["target_prompt_tokens"]): row for row in json.load(stream)}
     root = Path(os.environ["EVIDENCE"])

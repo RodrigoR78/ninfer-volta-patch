@@ -21,6 +21,23 @@ The speculation settings come from the production profiles. 27B uses adaptive MT
 
 The 27B donor uses a repack of the same weights. The 35B donor uses its archived neroued weights and embedded table. Both `ninfer-all` builds use the same 35B WaveCut artifact with an attached DFlash2 drafter and the external IQ4_NL table in RAM. [Per-request timings, prompt fingerprints, and launch flags](results/sm70-decode/long-context.json)
 
+### Warm prompt-cache replay
+
+Each engine primes the same prompt with an eight-token generation, then immediately repeats the prompt for 1,000 output tokens. The runner verifies that the engine recomputes at most 512 prompt tokens. **Sustained decode** is the client rate from first streamed text to completion. **Peak decode** is the highest engine rate over a complete one-second reporting interval during that request.
+
+Each cell reports **sustained / peak decode** in tokens per second.
+
+| Model | Prompt tokens | `ninfer-volta` | `ninfer-all` | `ninfer-volta-patch` |
+|---|---:|---:|---:|---:|
+| 27B | 32,768 | 52.80 / 62.00 | 14.06 / 22.00 | 52.13 / 64.00 |
+| 27B | 65,536 | 46.00 / 57.00 | 13.77 / 20.00 | 46.60 / 58.00 |
+| 27B | 131,072 | 43.11 / 55.00 | 12.73 / 20.00 | 44.81 / 54.00 |
+| 35B | 32,768 | 121.38 / 133.00 | 91.07 / 110.00 | 103.75 / 108.00 |
+| 35B | 65,536 | 117.40 / 129.00 | 60.73 / 88.00 | 104.03 / 116.00 |
+| 35B | 131,072 | 114.78 / 129.00 | 60.14 / 85.00 | 105.46 / 111.00 |
+
+At 128K on `ninfer-volta-patch`, the time to first text fell from 233.70 s cold to 0.14 s warm on 27B and from 48.77 s to 0.69 s on 35B. The warm 35B release engines recomputed the final 512 prompt tokens from their retained checkpoints. [Cache hits, first-token times, and decode samples](results/sm70-decode/long-context-warm.json)
+
 ## Apply and build
 
 Run these commands from the root of this repository in Bash. Install Git, CUDA Toolkit 12.9, GCC and G++ 13, CMake, Ninja, Meson, Nasm, pkg-config, and the zlib and libzstd development packages first. Set `CMAKE_PREFIX_PATH` if those packages live under a local prefix.
@@ -56,3 +73,5 @@ python3 qualification/window.py .work/runs/long-context -- \
 ```
 
 The wrapper takes an idle GPU window, runs the benchmark, and restores the original serving profile with a generation check. It is configured for the PG500 qualification host and its llama-swap service.
+
+For the warm-cache comparison, use a new evidence directory and add `--warm-cache --depths 32768 65536 131072` to the runner arguments.
