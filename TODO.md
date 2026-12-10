@@ -43,15 +43,14 @@ Previous high-effort sessions hit account/context quota mid-run when reading lar
 
 *\*Unmatched 35B artifact weights/head/PLE table; used as architectural latency reference.*
 
-### `[ ]` Investigate 27B copy decode
+### `[x]` Investigate 27B copy decode
 
-At 32,768 prompt tokens the archived donor stopped after copying 310 exact
-tokens of the 512-token request. It completed all 512 at 65,536 and 131,072.
-The donor uses adaptive MTP for this workload. Stock and patched both copied
-all 512 tokens and accepted 479 of 479 n-gram drafts at each depth, yet patched
-copy decode ran at 10.07–10.40 tok/s versus 56.30–64.66 tok/s on stock. Check the
-donor's early stop and profile the patched 16-column verification path against
-stock before changing the copy drafter. [Matched copy measurements](results/sm70-decode/long-context-copy.json)
+The first 32K donor run emitted `<|im_end|>` after copying 310 tokens with a
+presence penalty of 1.5. With the release's zero penalty, it copied all 512
+tokens using adaptive MTP and standard stop handling. The patched verifier
+now uses two prepared tiles for eligible packed projections in a 16-column
+round. At 32K, NVFP4 down and gate/up fell from 1,479 ms to 29 ms per traced
+round. [Matched copy measurements](results/sm70-decode/long-context-copy.json)
 
 ---
 

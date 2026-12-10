@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### 27B copy verification
+
+Eligible packed NVFP4 and FP8 projections now use two prepared eight-column
+tiles inside the 16-column verifier. Each tile applies the existing BF16
+corrections and accumulates in FP32. At 32K, the NVFP4 down and gate/up
+projections fell from 1,479 ms to 29 ms per traced round.
+
+Copy decode reached 172.63, 151.15, and 119.94 tokens/s at 32K, 64K, and 128K.
+Each request copied 512 tokens exactly and accepted 479 of 479 drafts in
+32 rounds. The NVFP4 and FP8 projection tests and the two-lane MTP n-gram test
+passed. The six cold and warm 27B prose runs reproduced the prior output
+and verification round counts.
+
+The archived donor's Messages copy run now uses the release's zero presence
+penalty. The 32K donor completed the exact 512-token copy with standard
+model stop handling. The earlier run's `<|im_end|>` token and sampling
+settings are preserved in the evidence. [Copy measurements](results/sm70-decode/long-context-copy.json)
+
 ### 27B DFlash2 context K/V
 
 Added native SM70 Q8 projection for single-sequence context commits with 9–16

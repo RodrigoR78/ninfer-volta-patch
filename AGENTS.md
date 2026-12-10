@@ -10,8 +10,8 @@ included in the patch. The historical donor binary's local K8V4 modification
 does not occur in the patch.
 
 The 35B README benchmarks on this host use
-`.work/copy35-prose-final-build/apps/ninfer-serve`. The retained 27B measurements use
-`.work/wave1-proof-build/apps/ninfer-serve`. The earlier
+`.work/copy35-prose-final-build/apps/ninfer-serve`. The 27B README benchmarks
+use `.work/copy27-trial-build/apps/ninfer-serve`. The earlier
 [decode qualification](results/sm70-decode/carbon-review/README.md) records cold
 300-token generations on stock, v14 and ninfer-volta. The v14 executable is
 `.work/decode-v14-final/apps/ninfer-serve`. The
@@ -70,8 +70,12 @@ in its original format. The narrow projection kernels stage BF16 inputs using
 a per-token power-of-two scale, accumulate in FP32, and account for values
 outside the exact FP16 representation. The indexed Q4 head and Q8 MTP
 projections use dedicated single-token reductions. For ordinary and MTP decode,
-the distinct, device-resident 27B FP8 output head also uses a packed projection.
-Its output stays in FP32. The 27B MTP benchmark uses `--spec mtp --draft-tokens 3
+the distinct, device-resident 27B FP8 output head uses a packed projection with
+FP32 output.
+Verification with nine through sixteen columns uses two prepared activation
+tiles for eligible packed NVFP4 and FP8 projections. Each tile keeps its own
+FP16 correction metadata and writes its original columns in the shared verifier.
+The 27B MTP benchmark uses `--spec mtp --draft-tokens 3
 --lm-head-draft`. The 35B adaptive benchmark uses `--spec dflash2 --draft-tokens 7
 --adaptive-mtp --full-draft-head` with the attached drafter. The decode report
 also measures the indexed head under `--lm-head-draft`. On 35B, narrow Q8
@@ -219,7 +223,9 @@ using the donor build, bundle and corresponding model artifact. Run
 `python3 qualification/donor_tokens.py BUILD BUNDLE ARTIFACT --long-context-copy 27b --ids .work/copy-27b.json.gz`
 and repeat for `35b` with `qwen4_35b_a3b.ninfer` and `.work/copy-35b.json.gz`.
 The fixture probe uses the donor request parser and frontend to verify the
-token sequence before streaming the benchmark.
+token sequence before streaming the benchmark. The 27B donor copy runner sets
+`--presence-penalty 0` to match the release requests and requires an exact
+512-token copy with the model's normal stop handling.
 
 ## Refresh against a later release
 

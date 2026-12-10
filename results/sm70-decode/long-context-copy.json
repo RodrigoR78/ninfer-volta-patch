@@ -10,7 +10,7 @@
   "launches": {
     "27B": {
       "argv": [
-        "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/copy27-trial-build/apps/ninfer-serve",
         "/models/ninfer/qwen3_8_27b_nvfp4.v3.ninfer",
         "--model-id",
         "bench",
@@ -30,9 +30,9 @@
         "--kv-dtype",
         "int8",
         "--request-log-jsonl",
-        "/models/ninfer-volta-patch/.work/runs/readme-copy-decode-512/27b-patched/requests.jsonl",
+        "/models/ninfer-volta-patch/.work/runs/copy27-qualification/copy/27b-patched/requests.jsonl",
         "--device-profile-path",
-        "/models/ninfer-volta-patch/.work/runs/readme-copy-decode-512/27b-patched/profile.json",
+        "/models/ninfer-volta-patch/.work/runs/copy27-qualification/copy/27b-patched/profile.json",
         "--kv-capacity",
         "133120",
         "--no-prefix-reuse",
@@ -135,15 +135,15 @@
     {
       "model": "27B",
       "prompt_tokens": 32768,
-      "client_decode_tps": 10.397204222404065,
-      "decode_tps": 10.405434244754073,
-      "decode_s": 49.10895480000001,
-      "ttft_s": 39.425989998999285,
-      "prefill_tps": 831.2826564400601,
+      "client_decode_tps": 172.62578890765718,
+      "decode_tps": 175.2953158162707,
+      "decode_s": 2.915080746,
+      "ttft_s": 39.33064435599954,
+      "prefill_tps": 833.5658733374676,
       "output": 512,
       "cached": 0,
       "computed": 32768,
-      "peak_vram_mib": 26586,
+      "peak_vram_mib": 26590,
       "finish": "output_limit",
       "backend": "mtp",
       "request_sha256": "0b8cfdfa5c2716603f98add631b5c59296a035ce6fb60b747b5d6dc0539fab67",
@@ -158,20 +158,32 @@
         "accepted_tokens": 479
       },
       "ngram_accepted_share": 0.935546875,
-      "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844"
+      "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+      "endpoint": "/v1/completions",
+      "sampling": {
+        "frequency_penalty": 0.0,
+        "gumbel": false,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "seed": 1107681,
+        "temperature": 0.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071
+      },
+      "raw_evidence": ".work/runs/copy27-qualification/copy/27b-patched"
     },
     {
       "model": "27B",
       "prompt_tokens": 65536,
-      "client_decode_tps": 10.323716032914811,
-      "decode_tps": 10.332257313292866,
-      "decode_s": 49.456762883999986,
-      "ttft_s": 89.40218549297424,
-      "prefill_tps": 733.1645279092388,
+      "client_decode_tps": 151.14942896641497,
+      "decode_tps": 153.3433899229379,
+      "decode_s": 3.332390136,
+      "ttft_s": 89.44379284701427,
+      "prefill_tps": 732.9098832822889,
       "output": 512,
       "cached": 0,
       "computed": 65536,
-      "peak_vram_mib": 26586,
+      "peak_vram_mib": 26590,
       "finish": "output_limit",
       "backend": "mtp",
       "request_sha256": "8c271bea37b7969cb981833500ba12452ff0c1579541bae33b1f7b43bbdd3db1",
@@ -186,20 +198,32 @@
         "accepted_tokens": 479
       },
       "ngram_accepted_share": 0.935546875,
-      "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844"
+      "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+      "endpoint": "/v1/completions",
+      "sampling": {
+        "frequency_penalty": 0.0,
+        "gumbel": false,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "seed": 1107681,
+        "temperature": 0.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071
+      },
+      "raw_evidence": ".work/runs/copy27-qualification/copy/27b-patched"
     },
     {
       "model": "27B",
       "prompt_tokens": 131072,
-      "client_decode_tps": 10.072239641335804,
-      "decode_tps": 10.080582126629473,
-      "decode_s": 50.69151697599999,
-      "ttft_s": 220.8412294150039,
-      "prefill_tps": 593.5822645540254,
+      "client_decode_tps": 119.94480709877253,
+      "decode_tps": 121.36657679585657,
+      "decode_s": 4.210384881,
+      "ttft_s": 221.4061364349909,
+      "prefill_tps": 592.1055753166651,
       "output": 512,
       "cached": 0,
       "computed": 131072,
-      "peak_vram_mib": 26586,
+      "peak_vram_mib": 26590,
       "finish": "output_limit",
       "backend": "mtp",
       "request_sha256": "13aaa9ead9f3c0b7aaf98348aebebb20aa16f5c5c9bdd594b45b22d4f2a7b81e",
@@ -214,7 +238,19 @@
         "accepted_tokens": 479
       },
       "ngram_accepted_share": 0.935546875,
-      "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844"
+      "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+      "endpoint": "/v1/completions",
+      "sampling": {
+        "frequency_penalty": 0.0,
+        "gumbel": false,
+        "min_p": 0.0,
+        "presence_penalty": 0.0,
+        "seed": 1107681,
+        "temperature": 0.0,
+        "top_k": 20,
+        "top_p": 0.949999988079071
+      },
+      "raw_evidence": ".work/runs/copy27-qualification/copy/27b-patched"
     },
     {
       "model": "35B",
@@ -923,7 +959,7 @@
             "--kv-dtype",
             "int8",
             "--request-log-jsonl",
-            "/models/ninfer-volta-patch/.work/runs/readme-copy-donor/27b-volta/requests.jsonl",
+            "/models/ninfer-volta-patch/.work/runs/copy27-trial/donor/27b-volta/requests.jsonl",
             "--linear-state-dtype",
             "fp32",
             "--no-prefix-reuse",
@@ -938,7 +974,9 @@
             "--spec-length-policy",
             "adaptive",
             "--proposal-head",
-            "optimized"
+            "optimized",
+            "--presence-penalty",
+            "0"
           ],
           "draft_mode": "mtp",
           "effective_settings": {
@@ -951,7 +989,8 @@
             "speculative_backend": "mtp",
             "speculative_draft_window": 3,
             "kv_cache": "int8",
-            "speculative_length_policy": "adaptive"
+            "speculative_length_policy": "adaptive",
+            "presence_penalty": 0
           },
           "launcher_sha256": "f4ed179d7e21ec3419c4cf4621be84229ae68c11e59c2ae6aaced45ba5bbe723",
           "messages_fixture_sha256": "87ec7a60421b475c318d48b4e5ac72e15d65cf4f609c9f567839d06b2e2daa26"
@@ -1024,62 +1063,71 @@
         {
           "model": "27B",
           "prompt_tokens": 32768,
-          "client_decode_tps": 93.30594745624593,
-          "decode_tps": 93.84653038032349,
-          "decode_s": 3.303265435,
-          "ttft_s": 39.11162643998978,
-          "prefill_tps": 838.1952545356496,
-          "output": 311,
+          "client_decode_tps": 93.7027446377392,
+          "decode_tps": 93.95651395844705,
+          "decode_s": 5.438686244,
+          "ttft_s": 39.23740870298934,
+          "prefill_tps": 835.8296198747544,
+          "output": 512,
           "cached": 0,
           "computed": 32768,
           "peak_vram_mib": 31866,
-          "finish": "stop_token",
+          "finish": "output_limit",
           "backend": "mtp",
           "request_sha256": "31ddd569edb53619b81be4e76dc11988a0db8727de500b35d7b7a5eb77f9adb9",
           "tokens_sha256": "b0c6ee67bcf5b9c2d6f4b9c882e59d0235ddf2c91d7b72af7fb7b830387291cd",
           "endpoint": "/v1/messages",
           "speculative": {
             "accepted_per_position": [
-              78,
-              77,
-              77
+              128,
+              128,
+              127
             ],
-            "accepted_tokens": 232,
+            "accepted_tokens": 383,
             "attempted_per_position": [
-              78,
-              78,
-              78
+              128,
+              128,
+              127
             ],
             "backend": "mtp",
             "bypass_steps": 0,
-            "committed_draft_tokens": 232,
+            "committed_draft_tokens": 383,
             "draft_window": 3,
-            "drafted_tokens": 234,
+            "drafted_tokens": 383,
             "fallback_steps": 0,
-            "proposed_tokens": 234,
-            "rounds": 78
+            "proposed_tokens": 383,
+            "rounds": 128
           },
           "copy": {
             "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
-            "exact_match": false,
-            "matched_prefix_chars": 934,
+            "exact_match": true,
+            "matched_prefix_chars": 1520,
             "expected_chars": 1520,
             "rounds": null,
             "drafted_tokens": null,
             "accepted_tokens": null,
-            "copied_tokens": 310
+            "copied_tokens": 512
           },
-          "output_text_sha256": "3f60dc31af91e70908a01d74ff333ee21bdd898ab9a4711f080b9378a0c5c0bb",
-          "raw_evidence": ".work/runs/readme-copy-donor/27b-volta"
+          "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+          "raw_evidence": ".work/runs/copy27-trial/donor/27b-volta",
+          "sampling": {
+            "frequency_penalty": 0.0,
+            "min_p": 0.0,
+            "presence_penalty": 0.0,
+            "seed": 8243844457163975128,
+            "temperature": 0.0,
+            "top_k": 20,
+            "top_p": 0.800000011920929
+          }
         },
         {
           "model": "27B",
           "prompt_tokens": 65536,
-          "client_decode_tps": 87.80228309925972,
-          "decode_tps": 87.90498180349329,
-          "decode_s": 5.813094884000001,
-          "ttft_s": 88.21945390698966,
-          "prefill_tps": 743.1755273102451,
+          "client_decode_tps": 87.08924576421572,
+          "decode_tps": 87.26347799112332,
+          "decode_s": 5.8558289420000005,
+          "ttft_s": 88.02351906200056,
+          "prefill_tps": 744.9338778527025,
           "output": 512,
           "cached": 0,
           "computed": 65536,
@@ -1121,16 +1169,25 @@
             "copied_tokens": 512
           },
           "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
-          "raw_evidence": ".work/runs/readme-copy-donor-27b-tail/27b-volta"
+          "raw_evidence": ".work/runs/copy27-trial/donor/27b-volta",
+          "sampling": {
+            "frequency_penalty": 0.0,
+            "min_p": 0.0,
+            "presence_penalty": 0.0,
+            "seed": 14191826970858555158,
+            "temperature": 0.0,
+            "top_k": 20,
+            "top_p": 0.800000011920929
+          }
         },
         {
           "model": "27B",
           "prompt_tokens": 131072,
-          "client_decode_tps": 77.31921789152666,
-          "decode_tps": 77.40757611569632,
-          "decode_s": 6.601421019,
-          "ttft_s": 217.54192242500721,
-          "prefill_tps": 602.7089078018861,
+          "client_decode_tps": 76.82403236933078,
+          "decode_tps": 77.00071100346932,
+          "decode_s": 6.636302358,
+          "ttft_s": 217.36358821502654,
+          "prefill_tps": 603.2581683522241,
           "output": 512,
           "cached": 0,
           "computed": 131072,
@@ -1172,7 +1229,16 @@
             "copied_tokens": 512
           },
           "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
-          "raw_evidence": ".work/runs/readme-copy-donor-27b-tail/27b-volta"
+          "raw_evidence": ".work/runs/copy27-trial/donor/27b-volta",
+          "sampling": {
+            "frequency_penalty": 0.0,
+            "min_p": 0.0,
+            "presence_penalty": 0.0,
+            "seed": 14793877236286892507,
+            "temperature": 0.0,
+            "top_k": 20,
+            "top_p": 0.800000011920929
+          }
         },
         {
           "model": "35B",
@@ -1362,16 +1428,31 @@
           "raw_evidence": ".work/runs/readme-copy-donor-27b-tail",
           "runner_sha256": "889ac8827cd4398debe928a32006d648b849b0e5c176677dcf1c6288d610c310",
           "restored_service": "qwen4-35b-a3b-q4-1m"
+        },
+        {
+          "raw_evidence": ".work/runs/copy27-trial/donor",
+          "runner_sha256": "b1448e93fe4562c2925a00c552ae180e5052a62de57166429ae4c687c813fdce",
+          "restored_service": "qwen4-35b-a3b-q4-1m"
         }
       ]
     }
   },
   "model_builds": {
     "27B": {
-      "source_commit": "ffa37c348b7127975024af5ac19fa8b472b9b0e1",
-      "binary_sha256": "00f47099259dc783218f3c1580eb6feb785fdef24dd13a2e21d8f3a0d5c96b5e",
-      "raw_evidence": ".work/runs/readme-copy-decode-512",
-      "runner_sha256": "ef6b5a6ab257acee30e8fc465918e150a78e421ad0cd8a00383e6b48fd000ed3"
+      "source_commit": "f4ca955d8c6cd927cfdc6b2055c1d63e1b9a113b",
+      "compiled_source_commit": "5bf0f545fbe7de8167aaf528b894ef500e2dbed2",
+      "clean_apply_commit": "c692974ccbdef84a48901c38b39a9ed3dbb4755d",
+      "source_tree": "60bea00bc54c7dc0bfe7076707742bbb940c9156",
+      "binary_sha256": "f4f313655179fa54a54a4071c5639cca8a1bf80a465a404efafac0d6bfd85002",
+      "mail_patch_sha256": "cd169ffbd60b69f027d2aa3c3985c9ed13fafd0ae52a09a8c01089b7f920b7ae",
+      "binary": ".work/copy27-trial-build/apps/ninfer-serve",
+      "raw_evidence": ".work/runs/copy27-qualification",
+      "native_cuda_image_listing": ".work/copy27-trial-build/native-images.txt",
+      "ptx_listing": ".work/copy27-trial-build/ptx-images.txt",
+      "build_method": "SM70 relink with recompiled projection and workspace-planning objects",
+      "retained_archives": ".work/copy35-lookup-build",
+      "retained_object_overrides": ".work/copy35-prose-final-build",
+      "runner_sha256": "b1448e93fe4562c2925a00c552ae180e5052a62de57166429ae4c687c813fdce"
     },
     "35B": {
       "source_commit": "4951b2c356c9a0bcab188184f5b8a70e6f3ad3d8",
@@ -1703,5 +1784,454 @@
         "ngram_accepted_share": 0.873046875
       }
     ]
+  },
+  "27b_verification_qualification": {
+    "previous_patch": {
+      "build": {
+        "source_commit": "ffa37c348b7127975024af5ac19fa8b472b9b0e1",
+        "binary_sha256": "00f47099259dc783218f3c1580eb6feb785fdef24dd13a2e21d8f3a0d5c96b5e",
+        "raw_evidence": ".work/runs/readme-copy-decode-512",
+        "runner_sha256": "ef6b5a6ab257acee30e8fc465918e150a78e421ad0cd8a00383e6b48fd000ed3"
+      },
+      "comparison": [
+        {
+          "model": "27B",
+          "prompt_tokens": 32768,
+          "client_decode_tps": 10.397204222404065,
+          "decode_tps": 10.405434244754073,
+          "decode_s": 49.10895480000001,
+          "ttft_s": 39.425989998999285,
+          "prefill_tps": 831.2826564400601,
+          "output": 512,
+          "cached": 0,
+          "computed": 32768,
+          "peak_vram_mib": 26586,
+          "finish": "output_limit",
+          "backend": "mtp",
+          "request_sha256": "0b8cfdfa5c2716603f98add631b5c59296a035ce6fb60b747b5d6dc0539fab67",
+          "tokens_sha256": "b0c6ee67bcf5b9c2d6f4b9c882e59d0235ddf2c91d7b72af7fb7b830387291cd",
+          "copy": {
+            "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+            "exact_match": true,
+            "matched_prefix_chars": 1520,
+            "expected_chars": 1520,
+            "rounds": 32,
+            "drafted_tokens": 479,
+            "accepted_tokens": 479
+          },
+          "ngram_accepted_share": 0.935546875,
+          "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844"
+        },
+        {
+          "model": "27B",
+          "prompt_tokens": 65536,
+          "client_decode_tps": 10.323716032914811,
+          "decode_tps": 10.332257313292866,
+          "decode_s": 49.456762883999986,
+          "ttft_s": 89.40218549297424,
+          "prefill_tps": 733.1645279092388,
+          "output": 512,
+          "cached": 0,
+          "computed": 65536,
+          "peak_vram_mib": 26586,
+          "finish": "output_limit",
+          "backend": "mtp",
+          "request_sha256": "8c271bea37b7969cb981833500ba12452ff0c1579541bae33b1f7b43bbdd3db1",
+          "tokens_sha256": "2a1a5e03ed29817a255532ebde3b07f108e290ed71c4da54a4ac1bf97848170d",
+          "copy": {
+            "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+            "exact_match": true,
+            "matched_prefix_chars": 1520,
+            "expected_chars": 1520,
+            "rounds": 32,
+            "drafted_tokens": 479,
+            "accepted_tokens": 479
+          },
+          "ngram_accepted_share": 0.935546875,
+          "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844"
+        },
+        {
+          "model": "27B",
+          "prompt_tokens": 131072,
+          "client_decode_tps": 10.072239641335804,
+          "decode_tps": 10.080582126629473,
+          "decode_s": 50.69151697599999,
+          "ttft_s": 220.8412294150039,
+          "prefill_tps": 593.5822645540254,
+          "output": 512,
+          "cached": 0,
+          "computed": 131072,
+          "peak_vram_mib": 26586,
+          "finish": "output_limit",
+          "backend": "mtp",
+          "request_sha256": "13aaa9ead9f3c0b7aaf98348aebebb20aa16f5c5c9bdd594b45b22d4f2a7b81e",
+          "tokens_sha256": "4df29f32da027a5eee28f73b12ff6b0e769bca61f028496fe8ca0417e2fedb56",
+          "copy": {
+            "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+            "exact_match": true,
+            "matched_prefix_chars": 1520,
+            "expected_chars": 1520,
+            "rounds": 32,
+            "drafted_tokens": 479,
+            "accepted_tokens": 479
+          },
+          "ngram_accepted_share": 0.935546875,
+          "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844"
+        }
+      ]
+    },
+    "previous_donor_control": {
+      "launch": {
+        "argv": [
+          "/models/engine/drcain1-ninfer-volta/runtime/ccad49b-no-k8v4/ninfer-serve-run",
+          "/models/engine/drcain1-ninfer-volta/artifacts/qwen3_8_27b_nvfp4.volta.ninfer",
+          "--model-id",
+          "bench",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "133120",
+          "--max-concurrency",
+          "1",
+          "--prefill-chunk",
+          "2048",
+          "--spec",
+          "mtp",
+          "--cuda-graph",
+          "--kv-dtype",
+          "int8",
+          "--request-log-jsonl",
+          "/models/ninfer-volta-patch/.work/runs/readme-copy-donor/27b-volta/requests.jsonl",
+          "--linear-state-dtype",
+          "fp32",
+          "--no-prefix-reuse",
+          "--host-cache-capacity",
+          "0B",
+          "--context-capacity",
+          "auto",
+          "--gpu-timing",
+          "--no-vision",
+          "--draft-tokens",
+          "3",
+          "--spec-length-policy",
+          "adaptive",
+          "--proposal-head",
+          "optimized"
+        ],
+        "draft_mode": "mtp",
+        "effective_settings": {
+          "max_context": 133120,
+          "prefill_chunk": 2048,
+          "cuda_graph": true,
+          "max_concurrency": 1,
+          "prefix_reuse": false,
+          "proposal_head": "optimized",
+          "speculative_backend": "mtp",
+          "speculative_draft_window": 3,
+          "kv_cache": "int8",
+          "speculative_length_policy": "adaptive"
+        },
+        "launcher_sha256": "f4ed179d7e21ec3419c4cf4621be84229ae68c11e59c2ae6aaced45ba5bbe723",
+        "messages_fixture_sha256": "87ec7a60421b475c318d48b4e5ac72e15d65cf4f609c9f567839d06b2e2daa26"
+      },
+      "comparison": [
+        {
+          "model": "27B",
+          "prompt_tokens": 32768,
+          "client_decode_tps": 93.30594745624593,
+          "decode_tps": 93.84653038032349,
+          "decode_s": 3.303265435,
+          "ttft_s": 39.11162643998978,
+          "prefill_tps": 838.1952545356496,
+          "output": 311,
+          "cached": 0,
+          "computed": 32768,
+          "peak_vram_mib": 31866,
+          "finish": "stop_token",
+          "backend": "mtp",
+          "request_sha256": "31ddd569edb53619b81be4e76dc11988a0db8727de500b35d7b7a5eb77f9adb9",
+          "tokens_sha256": "b0c6ee67bcf5b9c2d6f4b9c882e59d0235ddf2c91d7b72af7fb7b830387291cd",
+          "endpoint": "/v1/messages",
+          "speculative": {
+            "accepted_per_position": [
+              78,
+              77,
+              77
+            ],
+            "accepted_tokens": 232,
+            "attempted_per_position": [
+              78,
+              78,
+              78
+            ],
+            "backend": "mtp",
+            "bypass_steps": 0,
+            "committed_draft_tokens": 232,
+            "draft_window": 3,
+            "drafted_tokens": 234,
+            "fallback_steps": 0,
+            "proposed_tokens": 234,
+            "rounds": 78
+          },
+          "copy": {
+            "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+            "exact_match": false,
+            "matched_prefix_chars": 934,
+            "expected_chars": 1520,
+            "rounds": null,
+            "drafted_tokens": null,
+            "accepted_tokens": null,
+            "copied_tokens": 310
+          },
+          "output_text_sha256": "3f60dc31af91e70908a01d74ff333ee21bdd898ab9a4711f080b9378a0c5c0bb",
+          "raw_evidence": ".work/runs/readme-copy-donor/27b-volta"
+        },
+        {
+          "model": "27B",
+          "prompt_tokens": 65536,
+          "client_decode_tps": 87.80228309925972,
+          "decode_tps": 87.90498180349329,
+          "decode_s": 5.813094884000001,
+          "ttft_s": 88.21945390698966,
+          "prefill_tps": 743.1755273102451,
+          "output": 512,
+          "cached": 0,
+          "computed": 65536,
+          "peak_vram_mib": 31866,
+          "finish": "output_limit",
+          "backend": "mtp",
+          "request_sha256": "eb38d1b31d295604abc643678edf65d2ab2ed5bbcb2b5edc0dc175f98928fd3f",
+          "tokens_sha256": "2a1a5e03ed29817a255532ebde3b07f108e290ed71c4da54a4ac1bf97848170d",
+          "endpoint": "/v1/messages",
+          "speculative": {
+            "accepted_per_position": [
+              128,
+              128,
+              127
+            ],
+            "accepted_tokens": 383,
+            "attempted_per_position": [
+              128,
+              128,
+              127
+            ],
+            "backend": "mtp",
+            "bypass_steps": 0,
+            "committed_draft_tokens": 383,
+            "draft_window": 3,
+            "drafted_tokens": 383,
+            "fallback_steps": 0,
+            "proposed_tokens": 383,
+            "rounds": 128
+          },
+          "copy": {
+            "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+            "exact_match": true,
+            "matched_prefix_chars": 1520,
+            "expected_chars": 1520,
+            "rounds": null,
+            "drafted_tokens": null,
+            "accepted_tokens": null,
+            "copied_tokens": 512
+          },
+          "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+          "raw_evidence": ".work/runs/readme-copy-donor-27b-tail/27b-volta"
+        },
+        {
+          "model": "27B",
+          "prompt_tokens": 131072,
+          "client_decode_tps": 77.31921789152666,
+          "decode_tps": 77.40757611569632,
+          "decode_s": 6.601421019,
+          "ttft_s": 217.54192242500721,
+          "prefill_tps": 602.7089078018861,
+          "output": 512,
+          "cached": 0,
+          "computed": 131072,
+          "peak_vram_mib": 31866,
+          "finish": "output_limit",
+          "backend": "mtp",
+          "request_sha256": "2aedd585d65068444f63c687ed9058a49606408d3b214e0a8830a63548318a92",
+          "tokens_sha256": "4df29f32da027a5eee28f73b12ff6b0e769bca61f028496fe8ca0417e2fedb56",
+          "endpoint": "/v1/messages",
+          "speculative": {
+            "accepted_per_position": [
+              128,
+              128,
+              127
+            ],
+            "accepted_tokens": 383,
+            "attempted_per_position": [
+              128,
+              128,
+              127
+            ],
+            "backend": "mtp",
+            "bypass_steps": 0,
+            "committed_draft_tokens": 383,
+            "draft_window": 3,
+            "drafted_tokens": 383,
+            "fallback_steps": 0,
+            "proposed_tokens": 383,
+            "rounds": 128
+          },
+          "copy": {
+            "expected_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+            "exact_match": true,
+            "matched_prefix_chars": 1520,
+            "expected_chars": 1520,
+            "rounds": null,
+            "drafted_tokens": null,
+            "accepted_tokens": null,
+            "copied_tokens": 512
+          },
+          "output_text_sha256": "02211e877626eb2a58efe413a02138c69dc662e568e9045bf964f556b5ab7844",
+          "raw_evidence": ".work/runs/readme-copy-donor-27b-tail/27b-volta"
+        }
+      ],
+      "32k_stop_token_id": 248046,
+      "32k_stop_token": "<|im_end|>",
+      "presence_penalty": 1.5
+    },
+    "trace": {
+      ".work/runs/copy27-baseline-trace/stock": {
+        "trace": ".work/runs/copy27-baseline-trace/stock/32768.sqlite",
+        "request_decode_seconds": 7.895458626000002,
+        "verification_rounds": 32,
+        "gpu_trace_seconds": 7.15814795,
+        "projection": {
+          "calls": 1624,
+          "seconds": 1.569312982,
+          "traced_rounds": 29,
+          "milliseconds_per_round": 54.11424075862069
+        },
+        "gate_up": {
+          "calls": 1624,
+          "seconds": 2.129814666,
+          "traced_rounds": 29,
+          "milliseconds_per_round": 73.44188503448277
+        }
+      },
+      ".work/runs/copy27-baseline-trace/patched": {
+        "trace": ".work/runs/copy27-baseline-trace/patched/32768.sqlite",
+        "request_decode_seconds": 49.17120941100002,
+        "verification_rounds": 32,
+        "gpu_trace_seconds": 47.640658408,
+        "projection": {
+          "calls": 1736,
+          "seconds": 40.163035752,
+          "traced_rounds": 31,
+          "milliseconds_per_round": 1295.5817984516127
+        },
+        "gate_up": {
+          "calls": 1736,
+          "seconds": 5.673462783,
+          "traced_rounds": 31,
+          "milliseconds_per_round": 183.01492848387096
+        }
+      },
+      ".work/runs/copy27-trial/trace/patched": {
+        "trace": ".work/runs/copy27-trial/trace/patched/32768.sqlite",
+        "request_decode_seconds": 2.962057727000001,
+        "verification_rounds": 32,
+        "gpu_trace_seconds": 2.243578393,
+        "projection": {
+          "calls": 2688,
+          "seconds": 0.282447454,
+          "traced_rounds": 24,
+          "milliseconds_per_round": 11.768643916666667
+        },
+        "gate_up": {
+          "calls": 2688,
+          "seconds": 0.417898127,
+          "traced_rounds": 24,
+          "milliseconds_per_round": 17.412421958333333
+        }
+      }
+    },
+    "operation_tests": [
+      ".work/runs/copy27-trial/volta-fp8.log",
+      ".work/runs/copy27-trial/volta-nvfp4.log"
+    ],
+    "concurrency_test": ".work/runs/copy27-trial/ngram-concurrent.log",
+    "donor_fixture_digests": {
+      "27b": "87ec7a60421b475c318d48b4e5ac72e15d65cf4f609c9f567839d06b2e2daa26",
+      "35b": "6ff1ed16489fee357f585743497daf6888aef447e4a1cae2045d83f100bf76ba"
+    },
+    "prose_checks": [
+      {
+        "phase": "cold",
+        "prompt_tokens": 32768,
+        "output_tokens": 1000,
+        "output_text_sha256": "97a943c9ccaff326ca78532ed90b918e9ea7d916dcc2155760e83dd4e86f8ee5",
+        "matches_previous_build": true,
+        "rounds": 450,
+        "previous_client_decode_tps": 48.26156209299218,
+        "current_client_decode_tps": 48.23098899259509
+      },
+      {
+        "phase": "cold",
+        "prompt_tokens": 65536,
+        "output_tokens": 1000,
+        "output_text_sha256": "9cf8061a09ecf4a058dfb162ae7e727ebff6a6319b40db4b2610ea458ebed841",
+        "matches_previous_build": true,
+        "rounds": 412,
+        "previous_client_decode_tps": 48.426171738649764,
+        "current_client_decode_tps": 48.21018878125917
+      },
+      {
+        "phase": "cold",
+        "prompt_tokens": 131072,
+        "output_tokens": 1000,
+        "output_text_sha256": "a32a8192fe0ca6cfaa0c1113d9b30ffebcf079d02411db9e039d8b3a134a2ffb",
+        "matches_previous_build": true,
+        "rounds": 398,
+        "previous_client_decode_tps": 43.45521011889684,
+        "current_client_decode_tps": 43.22409086712395
+      },
+      {
+        "phase": "warm",
+        "prompt_tokens": 32768,
+        "output_tokens": 1000,
+        "output_text_sha256": "1a44cdf3e341e42b96755f0e4f3c2517674e99fa6b305182630ef253d0448e44",
+        "matches_previous_build": true,
+        "rounds": 422,
+        "previous_client_decode_tps": 51.51228757807476,
+        "current_client_decode_tps": 51.64304546961581
+      },
+      {
+        "phase": "warm",
+        "prompt_tokens": 65536,
+        "output_tokens": 1000,
+        "output_text_sha256": "1dbdad24a976c4890f38360089be8585a342858b42ff061cce105e873cc54259",
+        "matches_previous_build": true,
+        "rounds": 432,
+        "previous_client_decode_tps": 46.28674200006069,
+        "current_client_decode_tps": 46.24133169207206
+      },
+      {
+        "phase": "warm",
+        "prompt_tokens": 131072,
+        "output_tokens": 1000,
+        "output_text_sha256": "21e21c8d1591d0616066f6cc52a197b19904d0b3aaee3179c19e3909a37b4b50",
+        "matches_previous_build": true,
+        "rounds": 387,
+        "previous_client_decode_tps": 44.76677626920683,
+        "current_client_decode_tps": 44.53453393814426
+      }
+    ],
+    "warm_server_shutdown": {
+      "console": ".work/runs/copy27-qualification/warm/27b-patched/console.log",
+      "observation": "The upstream watcher logged an engine failure during the intentional SIGTERM shutdown after the final successful request.",
+      "source": "The orderly worker shutdown calls fail_all_locked, which sets the flag sampled by the HTTP engine watchdog."
+    },
+    "mean_copy_rate": {
+      "patched_tok_s": 147.90667499094823,
+      "donor_tok_s": 85.87200759042857,
+      "patched_over_donor": 1.7224084907435442,
+      "passes_0_90_gate": true
+    }
   }
 }

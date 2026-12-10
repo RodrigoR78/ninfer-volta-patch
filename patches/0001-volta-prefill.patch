@@ -1,6 +1,6 @@
-From 4951b2c356c9a0bcab188184f5b8a70e6f3ad3d8 Mon Sep 17 00:00:00 2001
+From f4ca955d8c6cd927cfdc6b2055c1d63e1b9a113b Mon Sep 17 00:00:00 2001
 From: "sbedard18@gmail.com" <sbedard18@gmail.com>
-Date: Thu, 10 Dec 2026 03:19:49 +0000
+Date: Thu, 10 Dec 2026 21:27:11 +0000
 Subject: [PATCH] Port qualified Volta prefill and narrow decode kernels to
  SM70
 
@@ -54,16 +54,16 @@ See third_party/volta/NOTICE for source attributions.
  src/ops/linear/sm70/sm70_gemm.h               |  19 +
  src/ops/linear/sm70/sm70_narrow_rows.cu       | 274 ++++++++
  src/ops/linear/sm70/sm70_nvfp4_qpn.cuh        | 454 +++++++++++++
- .../linear/sm70/sm70_preferred_workspace.h    |  31 +
+ .../linear/sm70/sm70_preferred_workspace.h    |  34 +
  src/ops/linear/sm70/sm70_project.cu           | 142 +++-
- src/ops/linear/sm70/sm70_project.h            |  13 +-
+ src/ops/linear/sm70/sm70_project.h            |  14 +-
  src/ops/linear/sm70/sm70_q4_topk.cuh          | 125 ++++
  src/ops/linear/sm70/sm70_q8_rows.cuh          |  40 ++
  src/ops/linear/sm70/sm70_q8_swiglu.cu         | 422 ++++++++++++
  src/ops/linear/sm70/sm70_q8_swiglu.h          |  63 ++
- src/ops/linear/sm70/sm70_small.cu             |  97 ++-
+ src/ops/linear/sm70/sm70_small.cu             | 131 +++-
  src/ops/linear/sm70/sm70_small.cuh            |  32 +-
- src/ops/linear/sm70/sm70_small.h              |  21 +
+ src/ops/linear/sm70/sm70_small.h              |  22 +
  src/ops/linear/sm70/sources.cmake             |  16 +
  .../gated_delta_net/gated_delta_net.cpp       |  11 +-
  .../gated_delta_net/two_stage/launch.h        |   2 +
@@ -88,7 +88,7 @@ See third_party/volta/NOTICE for source attributions.
  tests/ops/linear/test_bf16_a16.cpp            |   1 +
  tests/ops/linear/test_q8_a16.cpp              |   6 +-
  tests/ops/linear/test_volta_fp8_qpn.cpp       | 499 ++++++++++++++
- tests/ops/linear/test_volta_nvfp4_qpn.cpp     | 235 +++++++
+ tests/ops/linear/test_volta_nvfp4_qpn.cpp     | 238 +++++++
  tests/ops/linear/tests.cmake                  |   8 +
  .../linear_swiglu_test_common.cpp             |   8 +-
  tests/ops/linear_swiglu/test_nvfp4.cpp        |   4 +-
@@ -107,7 +107,7 @@ See third_party/volta/NOTICE for source attributions.
  tests/ops/test_sparse_attention.cpp           |  77 ++-
  third_party/volta/LICENSE.llama               |  21 +
  third_party/volta/NOTICE                      |  28 +
- 98 files changed, 6251 insertions(+), 261 deletions(-)
+ 98 files changed, 6293 insertions(+), 261 deletions(-)
  create mode 100644 src/artifact/permute_volta_qpn.cu
  create mode 100644 src/artifact/permute_volta_qpn.h
  create mode 100644 src/core/volta_qpn.h
@@ -3773,10 +3773,10 @@ index 0000000000000000000000000000000000000000..ce00cfe52abc60297b073f939d2ecd09
 +} // namespace ninfer::ops::detail::sm70
 diff --git a/src/ops/linear/sm70/sm70_preferred_workspace.h b/src/ops/linear/sm70/sm70_preferred_workspace.h
 new file mode 100644
-index 0000000000000000000000000000000000000000..c692ccf2d905ec9af261266149e0f4b73ac461b6
+index 0000000000000000000000000000000000000000..006e3dfbab0553ed0c320ad2df675075fc87c50d
 --- /dev/null
 +++ b/src/ops/linear/sm70/sm70_preferred_workspace.h
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,34 @@
 +#pragma once
 +
 +#include "ninfer/ops/linear_policy.h"
@@ -3799,9 +3799,12 @@ index 0000000000000000000000000000000000000000..c692ccf2d905ec9af261266149e0f4b7
 +    const bool q8_gate =
 +        query == static_cast<WorkspaceQuery>(linear_swiglu_workspace_capacity_bytes) &&
 +        policy == LinearPolicy::A16Only && q8_dflash2_swiglu_panel(w);
-+    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w) || q8_gate) &&
-+        first <= kSmallDirectTokens && policy != LinearPolicy::AllowNvfp4Int8 &&
-+        small_takes(first)) {
++    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) &&
++        first <= kQpnVerifyTokens && policy != LinearPolicy::AllowNvfp4Int8 && small_takes(first)) {
++        const int tiles = last > kSmallDirectTokens && small_takes(kSmallDirectTokens + 1) ? 2 : 1;
++        return std::max(minimum, tiles * qpn_workspace_bytes(w.k));
++    }
++    if (q8_gate && first <= kSmallDirectTokens && small_takes(first)) {
 +        return std::max(minimum, qpn_workspace_bytes(w.k));
 +    }
 +    return minimum;
@@ -4042,7 +4045,7 @@ index c381298f054c38a314554c727a67a11c9f690e75..3b4a432aaf8bb91c9c00fd66a58b8a82
          }
      });
 diff --git a/src/ops/linear/sm70/sm70_project.h b/src/ops/linear/sm70/sm70_project.h
-index 604201d62313f88a26129095120b3429eebc53e1..129023ed98fd13c52de58a1312e64f7befbcc3c6 100644
+index 604201d62313f88a26129095120b3429eebc53e1..1dc7dd9e5866b0fe86793efaf81e6c22953a6af3 100644
 --- a/src/ops/linear/sm70/sm70_project.h
 +++ b/src/ops/linear/sm70/sm70_project.h
 @@ -44,6 +44,7 @@ inline constexpr std::int32_t kWideColumns = 8192;
@@ -4053,15 +4056,16 @@ index 604201d62313f88a26129095120b3429eebc53e1..129023ed98fd13c52de58a1312e64f7b
      const __half* data        = nullptr;
      const __nv_bfloat16* bf16 = nullptr;
      __half* pass              = nullptr;
-@@ -53,6 +54,7 @@ struct Activation {
+@@ -53,6 +54,8 @@ struct Activation {
      std::int32_t k            = 0;
      std::int32_t tokens       = 0;
      std::int32_t max_rows     = 0;
-+    bool packed_qpn           = false; // wide column flags identify FP16 residual ranges
++    // Packed weights use prepared QPN tiles or, on the wide route, FP16 residual range flags.
++    bool packed_qpn           = false;
      void* scratch             = nullptr;
      // The integer route's quantized form (sm70_integer.h), when the call takes it.
      const std::int8_t* codes      = nullptr;
-@@ -64,8 +66,14 @@ struct Activation {
+@@ -64,8 +67,14 @@ struct Activation {
  [[nodiscard]] std::size_t workspace_bytes(std::int32_t max_rows, std::int32_t k,
                                            std::int32_t tokens);
  
@@ -4077,7 +4081,7 @@ index 604201d62313f88a26129095120b3429eebc53e1..129023ed98fd13c52de58a1312e64f7b
  
  // Every row of `w` into the destination that takes it (at most kMaxDestinations).
  void project(const Activation& x, const Weight& w, std::span<const Destination> destinations,
-@@ -98,6 +106,9 @@ template <class Routes>
+@@ -98,6 +107,9 @@ template <class Routes>
  [[nodiscard]] Activation prepare_for(const Tensor& x, std::int32_t max_rows,
                                       WorkspaceArena& workspace, cudaStream_t stream,
                                       bool integer = false);
@@ -4762,7 +4766,7 @@ index 0000000000000000000000000000000000000000..e7cc73195f0d60fa4a4674385de065a3
 +                         cudaStream_t stream);
 +} // namespace ninfer::ops::detail::sm70
 diff --git a/src/ops/linear/sm70/sm70_small.cu b/src/ops/linear/sm70/sm70_small.cu
-index 106f3c5b5779563ee86e1a40a8447cbdc343dd26..f97006e9607d4b5877761e174d0d4bdb5f5e2b5d 100644
+index 106f3c5b5779563ee86e1a40a8447cbdc343dd26..6101a277b1df32802d05de980ebc4606061642ff 100644
 --- a/src/ops/linear/sm70/sm70_small.cu
 +++ b/src/ops/linear/sm70/sm70_small.cu
 @@ -8,6 +8,7 @@
@@ -4830,7 +4834,7 @@ index 106f3c5b5779563ee86e1a40a8447cbdc343dd26..f97006e9607d4b5877761e174d0d4bdb
                                     kThreads, 0, stream>>>(static_cast<const uint4*>(x.data),
                                                            reinterpret_cast<uint4*>(f16), beyond,
                                                            groups);
-@@ -256,6 +265,68 @@ Activation small_prepare(const Tensor& x, WorkspaceArena& workspace, cudaStream_
+@@ -256,6 +265,89 @@ Activation small_prepare(const Tensor& x, WorkspaceArena& workspace, cudaStream_
      return out;
  }
  
@@ -4842,35 +4846,56 @@ index 106f3c5b5779563ee86e1a40a8447cbdc343dd26..f97006e9607d4b5877761e174d0d4bdb
 +    return kQpnColumns * (std::size_t(k) * sizeof(__half) + sizeof(QpnCorrections));
 +}
 +
++template<class Launch>
++void by_qpn_tile(const Activation& x, Launch&& launch) {
++    const auto stride = qpn_workspace_bytes(x.k) / sizeof(__half);
++    for (int first = 0; first < x.tokens; first += kQpnColumns) {
++        Activation tile = x;
++        tile.tokens = std::min(x.tokens - first, kQpnColumns);
++        tile.bf16 += std::int64_t(first) * x.k;
++        if (tile.data) { tile.data += (first / kQpnColumns) * stride; }
++        launch(tile, first);
++    }
++}
++
 +Activation prepare_weight_for(const Tensor& x, const Weight& w, WorkspaceArena& workspace,
 +                              cudaStream_t stream, bool integer) {
 +#if defined(NINFER_TIER_VOLTA)
 +    if (!current_device_pascal() && (w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) &&
-+        small_takes(x.ne[1]) && x.ne[1] <= kSmallDirectTokens) {
-+        // A caller with only the public direct-route minimum still reads the packed weight.
-+        Activation out = small_direct(x);
++        small_takes(x.ne[1]) && x.ne[1] <= kQpnVerifyTokens) {
++        require_activation(x);
++        const int tiles = (x.ne[1] + kQpnColumns - 1) / kQpnColumns;
++        const std::size_t bytes = tiles * qpn_workspace_bytes(w.k);
 +        const auto address = reinterpret_cast<std::uintptr_t>(workspace.base()) + workspace.used();
 +        const std::size_t pad = (std::uintptr_t(0) - address) & 255u;
 +        const std::size_t free = workspace.capacity() - workspace.used();
-+        const std::size_t bytes = qpn_workspace_bytes(out.k);
 +        if (pad <= free && bytes <= free - pad) {
-+            auto* plane = static_cast<__half*>(workspace.alloc_bytes(bytes).data);
-+            auto* info = reinterpret_cast<QpnCorrections*>(plane + std::size_t(kQpnColumns) * out.k);
-+            const auto prepare = [&]<int K, int Threads>() {
-+                qpn_prepare_kernel<K, Threads><<<kQpnColumns, Threads, 0, stream>>>(
-+                    out.bf16, out.k, out.tokens, reinterpret_cast<uint4*>(plane), info);
-+            };
-+            if (out.k == 5120) {
-+                prepare.template operator()<5120, 256>();
-+            } else if (out.k == 17408) {
-+                prepare.template operator()<17408, 512>();
-+            } else {
-+                prepare.template operator()<0, 256>();
-+            }
-+            CUDA_CHECK(cudaGetLastError());
-+            out.data = plane;
++            Activation out;
++            out.k = x.ne[0];
++            out.tokens = x.ne[1];
++            out.bf16 = static_cast<const __nv_bfloat16*>(x.data);
++            out.data = static_cast<__half*>(workspace.alloc_bytes(bytes).data);
++            out.packed_qpn = true;
++            by_qpn_tile(out, [&](const Activation& tile, int) {
++                auto* plane = const_cast<__half*>(tile.data);
++                auto* info = reinterpret_cast<QpnCorrections*>(plane + std::size_t(kQpnColumns) * tile.k);
++                const auto prepare = [&]<int K, int Threads>() {
++                    qpn_prepare_kernel<K, Threads><<<kQpnColumns, Threads, 0, stream>>>(
++                        tile.bf16, tile.k, tile.tokens, reinterpret_cast<uint4*>(plane), info);
++                };
++                if (tile.k == 5120) {
++                    prepare.template operator()<5120, 256>();
++                } else if (tile.k == 17408) {
++                    prepare.template operator()<17408, 512>();
++                } else {
++                    prepare.template operator()<0, 256>();
++                }
++                CUDA_CHECK(cudaGetLastError());
++            });
++            return out;
 +        }
-+        return out;
++        // The public minimum still supports the original direct or P8 route.
++        if (x.ne[1] <= kSmallDirectTokens) { return small_direct(x); }
 +    }
 +    if (!current_device_pascal() && w.layout == QuantLayout::VoltaQpn) {
 +        if (takes(x.ne[1])) { return prepare_wide_qpn(x, w.n, workspace, stream); }
@@ -4899,7 +4924,7 @@ index 106f3c5b5779563ee86e1a40a8447cbdc343dd26..f97006e9607d4b5877761e174d0d4bdb
  void small_project(const Activation& x, const Weight& w, std::span<const Destination> destinations,
                     cudaStream_t stream) {
      if (w.k != x.k || !small_shape(w) || destinations.empty() ||
-@@ -263,9 +334,15 @@ void small_project(const Activation& x, const Weight& w, std::span<const Destina
+@@ -263,9 +355,25 @@ void small_project(const Activation& x, const Weight& w, std::span<const Destina
          throw std::invalid_argument("sm70 small-T: unsupported weight or destinations");
      }
  #if defined(NINFER_TIER_VOLTA)
@@ -4907,24 +4932,37 @@ index 106f3c5b5779563ee86e1a40a8447cbdc343dd26..f97006e9607d4b5877761e174d0d4bdb
      DestinationEpilogue epilogue;
      for (const Destination& d : destinations) { epilogue.set[epilogue.count++] = d; }
      epilogue.factor = row_factor(w);
-+    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) && x.tokens <= kSmallDirectTokens) {
-+        if (x.data) { launch_qpn<false>(x, w, epilogue, stream); }
-+        else { launch_qpn_direct<false>(x, w, epilogue, stream); }
++    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) &&
++        (x.packed_qpn || x.tokens <= kSmallDirectTokens)) {
++        by_qpn_tile(x, [&](const Activation& tile, int first) {
++            auto dst = epilogue;
++            for (int i = 0; i < dst.count; ++i) {
++                auto& d = dst.set[i];
++                const auto offset = std::int64_t(first) * d.leading;
++                if (d.fp32) { d.fp32 += offset; }
++                else { d.data += offset; }
++            }
++            if (tile.data) { launch_qpn<false>(tile, w, dst, stream); }
++            else { launch_qpn_direct<false>(tile, w, dst, stream); }
++        });
 +        return;
 +    }
      const dim3 grid(static_cast<unsigned>((w.n + kSmallTileRows - 1) / kSmallTileRows));
      with_decoder(w, [&](auto decoder) {
          using Decoder = decltype(decoder);
-@@ -298,6 +375,14 @@ void small_swiglu(const Activation& x, const Weight& gate, const Weight* up, Ten
+@@ -298,6 +406,17 @@ void small_swiglu(const Activation& x, const Weight& gate, const Weight* up, Ten
          throw std::invalid_argument("sm70 small-T swiglu: unsupported weights or output");
      }
  #if defined(NINFER_TIER_VOLTA)
 +    if (joined && (gate.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(gate)) &&
-+        x.tokens <= kSmallDirectTokens) {
++        (x.packed_qpn || x.tokens <= kSmallDirectTokens)) {
 +        const auto factor = row_factor(gate);
-+        const QpnGateUp epilogue{factor, factor, static_cast<__nv_bfloat16*>(out.data)};
-+        if (x.data) { launch_qpn<true>(x, gate, epilogue, stream); }
-+        else { launch_qpn_direct<true>(x, gate, epilogue, stream); }
++        by_qpn_tile(x, [&](const Activation& tile, int first) {
++            const QpnGateUp epilogue{
++                factor, factor, static_cast<__nv_bfloat16*>(out.data) + std::int64_t(first) * rows};
++            if (tile.data) { launch_qpn<true>(tile, gate, epilogue, stream); }
++            else { launch_qpn_direct<true>(tile, gate, epilogue, stream); }
++        });
 +        return;
 +    }
      const std::int32_t up_first   = joined ? rows : 0;
@@ -5016,7 +5054,7 @@ index 3d50822e908f3c942f424f53ff3d5197da96f054..8f5de4565c8bf2a9931e1ea7a307cbd1
                          part = fmaf(w.y, saturated_excess(hi), part);
                      }
 diff --git a/src/ops/linear/sm70/sm70_small.h b/src/ops/linear/sm70/sm70_small.h
-index 3d440d48907829f3f54e5ffb0b1e130121afcc8f..c45ea75ac7a22e2c5a2a05a5df6abe96ff2899a8 100644
+index 3d440d48907829f3f54e5ffb0b1e130121afcc8f..2179ff3542db79b0d7b4254ba53dda9e2d437428 100644
 --- a/src/ops/linear/sm70/sm70_small.h
 +++ b/src/ops/linear/sm70/sm70_small.h
 @@ -7,6 +7,7 @@
@@ -5027,7 +5065,15 @@ index 3d440d48907829f3f54e5ffb0b1e130121afcc8f..c45ea75ac7a22e2c5a2a05a5df6abe96
  #include "core/tensor.h"
  #include "core/weight.h"
  #include "ops/linear/sm70/sm70_project.h"
-@@ -32,11 +33,31 @@ inline constexpr std::int32_t kSmallDirectTokens = 8;
+@@ -24,6 +25,7 @@ namespace ninfer::ops::detail::sm70 {
+ [[nodiscard]] bool small_takes(std::int32_t tokens);
+ 
+ inline constexpr std::int32_t kSmallDirectTokens = 8;
++inline constexpr std::int32_t kQpnVerifyTokens = 2 * kSmallDirectTokens;
+ 
+ // The FP16 activation plane of a call wider than kSmallDirectTokens; none up to it.
+ [[nodiscard]] std::size_t small_workspace_bytes(std::int32_t k, std::int32_t tokens);
+@@ -32,11 +34,31 @@ inline constexpr std::int32_t kSmallDirectTokens = 8;
  // small_prepare of a call no wider than kSmallDirectTokens.
  [[nodiscard]] Activation small_direct(const Tensor& x);
  
@@ -7351,7 +7397,7 @@ index e4e7a85a3d83263b0bb3a5d9be8c447773056275..2e30da3f069ec8bc6299ee27c119a53d
                                     ActivationSigns::Biased, out});
 diff --git a/tests/ops/linear/test_volta_fp8_qpn.cpp b/tests/ops/linear/test_volta_fp8_qpn.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..eb3a590e9674361571e7c2899e3833403a3604fa
+index 0000000000000000000000000000000000000000..f34d57be7fff81c7b8a2bbd979d0341b967a233a
 --- /dev/null
 +++ b/tests/ops/linear/test_volta_fp8_qpn.cpp
 @@ -0,0 +1,499 @@
@@ -7769,7 +7815,7 @@ index 0000000000000000000000000000000000000000..eb3a590e9674361571e7c2899e383340
 +    g.layout = QuantLayout::VoltaFp8Qpn;
 +    const WeightParent parent{g, base, 1.f};
 +    const Weight w = native_weight({g.shape, {{&parent, 0, g.elements}}}, 1.f);
-+    for (int width : {1, 4, 8, 9}) {
++    for (int width : {1, 4, 8, 9, 16}) {
 +        std::vector<Half> input(std::size_t(k) * width);
 +        for (int t = 0; t < width; ++t) {
 +            input[std::size_t(t) * k] = Half(1.f + (t + 1) / 128.f);
@@ -7856,10 +7902,10 @@ index 0000000000000000000000000000000000000000..eb3a590e9674361571e7c2899e383340
 +}
 diff --git a/tests/ops/linear/test_volta_nvfp4_qpn.cpp b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
 new file mode 100644
-index 0000000000000000000000000000000000000000..7fc497eded3b6e0a6182b3d24dd36f136ab03e9a
+index 0000000000000000000000000000000000000000..f1838b7ea54b8cc9db483e3048ff65a5269c1495
 --- /dev/null
 +++ b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
-@@ -0,0 +1,235 @@
+@@ -0,0 +1,238 @@
 +#include "ops/linear/sm70/sm70_preferred_workspace.h"
 +#include "artifact/permute_volta_qpn.h"
 +#include "core/weight_view.h"
@@ -7905,7 +7951,7 @@ index 0000000000000000000000000000000000000000..7fc497eded3b6e0a6182b3d24dd36f13
 +    const Weight w = native_weight(
 +        {{shape.begin(), shape.end()}, {{&parent, 0, geometry.elements}}}, 1);
 +    const auto policy = ops::LinearPolicy::A16Only;
-+    for (const int tokens : {1, 4, 8, 9, 128}) {
++    for (const int tokens : {1, 4, 8, 9, 16, 128}) {
 +        const ops::detail::sm70::WorkspaceQuery query =
 +            swiglu ? static_cast<ops::detail::sm70::WorkspaceQuery>(ops::linear_swiglu_workspace_capacity_bytes)
 +                   : static_cast<ops::detail::sm70::WorkspaceQuery>(ops::linear_workspace_capacity_bytes);
@@ -7921,12 +7967,12 @@ index 0000000000000000000000000000000000000000..7fc497eded3b6e0a6182b3d24dd36f13
 +        for (int t = 0; t < tokens; ++t) {
 +            const float value = t % 2 == 0 ? divisor : std::ldexp(3.0F, -26);
 +            input[std::size_t(t) * k] = test::f32_to_bf16(value);
-+            if (tokens <= 8 && (t == 2 || t == 3)) {
++            if (tokens <= 16 && (t % 8 == 2 || t % 8 == 3)) {
 +                // Hold shift at zero. Including column zero, 32 tiny BF16 values
 +                // fit the correction list and the 33rd requires whole-row replay.
 +                auto* column    = input.data() + std::size_t(t) * k;
 +                column[k - 1]   = test::f32_to_bf16(32768.f);
-+                const int count = t == 2 ? 32 : 33;
++                const int count = t % 8 == 2 ? 32 : 33;
 +                for (int i = 1; i < count; ++i) { column[3 * i] = test::f32_to_bf16(divisor); }
 +            }
 +        }
@@ -7940,7 +7986,10 @@ index 0000000000000000000000000000000000000000..7fc497eded3b6e0a6182b3d24dd36f13
 +            WorkspaceArena scratch(std::max(std::size_t{1}, capacity));
 +            if (swiglu) { ops::linear_swiglu(x, w, y, policy, scratch, nullptr); }
 +            else { ops::linear(x, w, y, policy, scratch, nullptr); }
-+            if (scratch.peak_used() != capacity) {
++            const auto tiled = 2 * ops::detail::sm70::qpn_workspace_bytes(k);
++            const auto expected_bytes =
++                tokens > 8 && tokens <= 16 && capacity >= tiled ? tiled : capacity;
++            if (scratch.peak_used() != expected_bytes) {
 +                throw std::runtime_error("incorrect NVFP4 scratch use");
 +            }
 +            test::cuda_synchronize();
@@ -8013,7 +8062,7 @@ index 0000000000000000000000000000000000000000..7fc497eded3b6e0a6182b3d24dd36f13
 +    g.layout = QuantLayout::VoltaQpn;
 +    const WeightParent parent{g, payload, divisors[0]};
 +    const Weight weight = native_weight({{shape.begin(), shape.end()}, {{&parent, 0, g.elements}}}, 1);
-+    for (const int tokens : {1, 3, 4, 7, 8, 9, 128}) {
++    for (const int tokens : {1, 3, 4, 7, 8, 9, 16, 128}) {
 +        for (const bool no_scratch : {false, true}) {
 +            if (no_scratch && tokens > 8) { continue; }
 +            const auto policy = ops::LinearPolicy::A16Only;

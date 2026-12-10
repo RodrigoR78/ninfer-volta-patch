@@ -34,6 +34,9 @@ def configure(folder, model, arm, args):
         flags[flags.index("--spec") + 1] = mode
         flags += ["--draft-tokens", str(width), "--spec-length-policy", "adaptive",
                   "--proposal-head", "optimized" if model == "27b" else "full"]
+        if args.copy and model == "27b":
+            # The archived Messages preset otherwise penalizes repeated tokens.
+            flags += ["--presence-penalty", "0"]
     else:
         options = SimpleNamespace(
             stock=args.stock, patched=args.patched, dflash35=args.dflash35, adaptive=True,
@@ -172,15 +175,13 @@ def run(root, case, args, fixtures, rows):
                            finish=done["result"]["finish_reason"],
                            client_decode_tps=(row["output"] - 1) / (row["wall_s"] - row["ttft_s"]),
                            speculative=speculation, endpoint=endpoint)
-                short_donor_copy = (
-                    donor_copy and model == "27b" and row["finish"] == "stop_token"
-                    and 2 < row["output"] <= output_limit and bool(row["text"])
-                    and expected_copy.startswith(row["text"])
-                )
-                if short_donor_copy:
-                    # The donor counts its terminal token in the reported completion length.
-                    row["client_decode_tps"] = (row["output"] - 2) / (row["wall_s"] - row["ttft_s"])
                 if args.copy:
+                    row["sampling"] = done["request"]["sampling"]
+                    generated_ids = done["result"].get("generated_token_ids")
+                    if generated_ids and row["finish"] == "stop_token":
+                        row["stop_token_id"] = generated_ids[-1]
+                        # The archived donor includes its terminal token in the completion count.
+                        row["client_decode_tps"] = max(0, row["output"] - 2) / (row["wall_s"] - row["ttft_s"])
                     row["copy"] = {
                         "expected_text_sha256": hashlib.sha256(expected_copy.encode()).hexdigest(),
                         "exact_match": row["text"] == expected_copy,
@@ -203,7 +204,7 @@ def run(root, case, args, fixtures, rows):
                       flush=True)
                 if (row["prompt_tokens"], row["backend"], row["tokens_sha256"]) != (depth, expected, digest):
                     raise ValueError(f"Prompt or backend proof mismatch at {folder / str(depth)}")
-                if (row["output"], row["finish"]) != (output_limit, "output_limit") and not short_donor_copy:
+                if (row["output"], row["finish"]) != (output_limit, "output_limit"):
                     raise ValueError(f"Generation or token proof mismatch at {folder / str(depth)}")
                 cache_ok = row["cached"] >= depth - 512 if args.warm_cache else row["cached"] == 0
                 if not cache_ok or row["cached"] + row["computed"] != depth:
@@ -218,10 +219,10 @@ def run(root, case, args, fixtures, rows):
                     raise ValueError(f"Speculation was not verified at {folder / str(depth)}")
                 if args.copy:
                     stats = row["copy"]
-                    if not (stats["exact_match"] or short_donor_copy):
+                    if not stats["exact_match"]:
                         raise ValueError(f"Copy output differs from the source at {folder / str(depth)}")
-                    if short_donor_copy:
-                        print(f"{case} {depth}: exact {row['output'] - 1}-token copy before the stop token", flush=True)
+                    if model == "27b" and row["sampling"]["presence_penalty"] != 0:
+                        raise ValueError(f"Unexpected presence penalty at {folder / str(depth)}")
                     if arm != "volta":
                         if not (stats["rounds"] and 0 < stats["accepted_tokens"] <= stats["drafted_tokens"]):
                             raise ValueError(f"No accepted n-gram drafts at {folder / str(depth)}")
