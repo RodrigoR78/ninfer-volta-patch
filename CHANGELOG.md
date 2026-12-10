@@ -67,3 +67,52 @@ Measured the stock and archived donor copy workloads at the same three depths
 and included copy speed in each engine's README cell. The 27B donor uses its
 adaptive MTP path for this workload, and its 32K request stopped after an exact
 310-token prefix. The 35B donor uses context lookup.
+
+### 35B Q8 projections during eight-token verification
+
+Added a native SM70 tensor-core route for the 35B model's eligible Q8
+projections in eight-token greedy lookup verification. A separate CUDA
+graph covers the lookup pass, including projections that share an input.
+The route keeps the stored Q8 layouts and FP32 accumulation, restores BF16
+values that cannot be represented exactly in the prepared FP16 plane, and
+uses the warp reduction when the input needs a full replay.
+
+| Prompt tokens | Previous copy tok/s | Current copy tok/s | Donor copy tok/s |
+| ---: | ---: | ---: | ---: |
+| 32,768 | 327.18 | 348.00 | 451.52 |
+| 65,536 | 320.56 | 339.86 | 437.74 |
+| 131,072 | 306.07 | 327.01 | 422.35 |
+
+All three runs copied 512 tokens exactly and accepted 447 of 447 lookup
+drafts in 64 rounds. The Q8 linear and SwiGLU tests passed. The prepared
+projection passed FP64 comparisons for ordinary inputs, inputs requiring
+corrections, and inputs requiring a full replay. All touched kernel variants
+reported zero stack and local memory use. The 32K cold and warm prose checks
+both returned the same text as the preceding build. [Benchmark evidence](results/sm70-decode/long-context-copy.json)
+
+### 35B lookup verification on Volta
+
+The eight-column verifier uses split-K tensor cores for BF16
+hyper-connections. It packs the combined Q8 GDN input weight in device
+memory and shares one prepared activation across QKV and z. The fused
+GDN launch also computes causal convolution and controls and saves raw QKV
+for prefix commit. The sparse indexer prepares each query once per layer
+and scores block tiles in FP32.
+
+The 32K and 128K traces copied 512 tokens exactly and accepted all 447
+proposals in 64 rounds. At those depths, verification averaged 21.47 and
+21.97 ms per round, down from 23.32 and 24.84 ms. The 144-CTA MoE schedule
+and separately staged Q6 head increased latency in the trial.
+[Verification traces](results/sm70-decode/copy-35b-verification.json)
+
+### 35B prose verification dispatch
+
+Restricted the eight-column Volta hyper-connection and sparse-indexer
+routes to context lookup. The indexer workspace estimate includes the
+alignment padding before the prepared queries. Cold 32K prose recovered
+from 101.53 to 108.82 tokens/s as
+DFlash2 rounds fell from 573 to 527. All six 1,000-token
+cold and warm prose continuations match the pre-fusion build. Copy decode
+measured 377.84, 375.62, and 369.35 tokens/s at 32K, 64K, and 128K, with
+447 accepted drafts in 64 rounds at every depth.
+[Prose recovery](results/sm70-decode/35b-prose-recovery.json)

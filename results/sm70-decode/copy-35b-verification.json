@@ -1,0 +1,387 @@
+{
+  "build": {
+    "source_commit": "4951b2c356c9a0bcab188184f5b8a70e6f3ad3d8",
+    "compiled_source_commit": "2ae7d4c4b7c4dfd6c5d02280e52e356e7d6ed11c",
+    "binary_sha256": "369cbb7bf30cefe6fd55675cc0602318ee722e9f465638507f2f1b17eb61259d",
+    "mail_patch_sha256": "6f8e2e4795a1234f55f3a44e8bde69965ff000cacb0a6eb0a117e1df4e2e53f2",
+    "binary": ".work/copy35-prose-final-build/apps/ninfer-serve",
+    "raw_evidence": ".work/runs/copy35-prose-final",
+    "build_method": "SM70 relink with recompiled objects",
+    "retained_archives": ".work/copy35-lookup-build",
+    "native_cuda_image_listing": ".work/copy35-prose-final-build/native-images.txt"
+  },
+  "method": "Complete eight-column rounds between vocabulary head completions. MoE uses per-layer elapsed intervals from routing or preparation through the output store.",
+  "results": [
+    {
+      "prompt_tokens": 32768,
+      "arms": {
+        "previous_patch": {
+          "sqlite": ".work/runs/trace-copy-current/patched/32768.sqlite",
+          "complete_eight_column_rounds": 44,
+          "mean_ms_per_round": {
+            "round": 23.320549727272727,
+            "hyper_connections": 3.9382835,
+            "gdn_mixer": 4.329396931818182,
+            "sparse_attention_mixer": 3.991623659090909,
+            "moe_elapsed": 8.77537106818182,
+            "vocabulary_head": 1.1904470681818182
+          },
+          "selected_kernel_timings": {
+            "hc_down_narrow_kernel": {
+              "calls": 3956,
+              "mean_us": 23.83924797775531
+            },
+            "hc_up_mix_kernel": {
+              "calls": 3956,
+              "mean_us": 18.084711830131447
+            },
+            "qsa_score_kernel": {
+              "calls": 460,
+              "mean_us": 42.11063695652174
+            },
+            "qsa_split_select_kernel": {
+              "calls": 460,
+              "mean_us": 30.587734782608695
+            },
+            "moe_decode_down_rows_kernel": {
+              "calls": 1840,
+              "mean_us": 78.29690923913043
+            }
+          }
+        },
+        "donor": {
+          "sqlite": ".work/runs/trace-copy-current/volta/32768.sqlite",
+          "complete_eight_column_rounds": 40,
+          "mean_ms_per_round": {
+            "round": 18.158128125,
+            "hyper_connections": 2.39856955,
+            "gdn_mixer": 3.005326875,
+            "sparse_attention_mixer": 3.354561125,
+            "moe_elapsed": 8.05203755,
+            "vocabulary_head": 0.564576875
+          },
+          "selected_kernel_timings": {
+            "hc_down_hmma_small_v100_kernel": {
+              "calls": 3321,
+              "mean_us": 8.200025895814512
+            },
+            "volta_gdn_qpn_conv_control_kernel": {
+              "calls": 1230,
+              "mean_us": 50.904773983739844
+            },
+            "indexer_score_mma_kernel": {
+              "calls": 410,
+              "mean_us": 42.14936829268293
+            }
+          }
+        },
+        "current_patch": {
+          "sqlite": ".work/runs/copy35-prose-final/trace/patched/32768.sqlite",
+          "complete_eight_column_rounds": 42,
+          "mean_ms_per_round": {
+            "round": 21.45728671428571,
+            "hyper_connections": 3.1164958809523813,
+            "gdn_mixer": 3.366449880952381,
+            "sparse_attention_mixer": 3.8790483809523812,
+            "moe_elapsed": 8.783278857142856,
+            "vocabulary_head": 1.183112119047619
+          },
+          "selected_kernel_timings": {
+            "hc_down_narrow_kernel": {
+              "calls": 86,
+              "mean_us": 24.12854651162791
+            },
+            "hc_down_volta_kernel": {
+              "calls": 3698,
+              "mean_us": 13.506399405083828
+            },
+            "hc_finish_down_volta_kernel": {
+              "calls": 3698,
+              "mean_us": 4.121114386154678
+            },
+            "hc_up_mix_kernel": {
+              "calls": 86,
+              "mean_us": 16.790116279069768
+            },
+            "hc_up_volta_kernel": {
+              "calls": 3698,
+              "mean_us": 14.160966197944836
+            },
+            "qsa_score_kernel": {
+              "calls": 10,
+              "mean_us": 37.7244
+            },
+            "qsa_tile_score_kernel": {
+              "calls": 430,
+              "mean_us": 17.35326976744186
+            },
+            "qsa_split_select_kernel": {
+              "calls": 440,
+              "mean_us": 30.756304545454547
+            },
+            "moe_decode_down_rows_kernel": {
+              "calls": 1760,
+              "mean_us": 78.28469204545455
+            },
+            "q8_lookup_gdn_projection": {
+              "calls": 1290,
+              "mean_us": 39.50516666666667
+            }
+          }
+        },
+        "unscoped_patch": {
+          "sqlite": ".work/runs/copy35-fusion-bank/trace/patched/32768.sqlite",
+          "complete_eight_column_rounds": 43,
+          "mean_ms_per_round": {
+            "round": 21.46940048837209,
+            "hyper_connections": 3.1462712093023257,
+            "gdn_mixer": 3.360238906976744,
+            "sparse_attention_mixer": 3.8768263023255813,
+            "moe_elapsed": 8.784134581395348,
+            "vocabulary_head": 1.1870851860465117
+          },
+          "selected_kernel_timings": {
+            "hc_down_narrow_kernel": {
+              "calls": 86,
+              "mean_us": 24.167534883720933
+            },
+            "hc_down_volta_kernel": {
+              "calls": 3784,
+              "mean_us": 13.62202378435518
+            },
+            "hc_finish_down_volta_kernel": {
+              "calls": 3784,
+              "mean_us": 4.2268927061310775
+            },
+            "hc_up_mix_kernel": {
+              "calls": 86,
+              "mean_us": 16.827011627906977
+            },
+            "hc_up_volta_kernel": {
+              "calls": 3784,
+              "mean_us": 14.28552457716702
+            },
+            "qsa_tile_score_kernel": {
+              "calls": 450,
+              "mean_us": 17.335664444444443
+            },
+            "qsa_split_select_kernel": {
+              "calls": 450,
+              "mean_us": 30.598733333333335
+            },
+            "moe_decode_down_rows_kernel": {
+              "calls": 1800,
+              "mean_us": 78.4386588888889
+            },
+            "q8_lookup_gdn_projection": {
+              "calls": 1320,
+              "mean_us": 39.49100303030303
+            }
+          }
+        }
+      }
+    },
+    {
+      "prompt_tokens": 131072,
+      "arms": {
+        "previous_patch": {
+          "sqlite": ".work/runs/trace-copy-current/patched/131072.sqlite",
+          "complete_eight_column_rounds": 48,
+          "mean_ms_per_round": {
+            "round": 24.836938270833333,
+            "hyper_connections": 3.9377750416666664,
+            "gdn_mixer": 4.3303085625,
+            "sparse_attention_mixer": 5.448010604166667,
+            "moe_elapsed": 8.8477243125,
+            "vocabulary_head": 1.1898841666666669
+          },
+          "selected_kernel_timings": {
+            "hc_down_narrow_kernel": {
+              "calls": 4300,
+              "mean_us": 23.83258395348837
+            },
+            "hc_up_mix_kernel": {
+              "calls": 4300,
+              "mean_us": 18.09775511627907
+            },
+            "qsa_score_kernel": {
+              "calls": 500,
+              "mean_us": 170.201652
+            },
+            "qsa_split_select_kernel": {
+              "calls": 500,
+              "mean_us": 45.56131
+            },
+            "moe_decode_down_rows_kernel": {
+              "calls": 2000,
+              "mean_us": 79.337572
+            }
+          }
+        },
+        "donor": {
+          "sqlite": ".work/runs/trace-copy-current/volta/131072.sqlite",
+          "complete_eight_column_rounds": 45,
+          "mean_ms_per_round": {
+            "round": 19.29906413333333,
+            "hyper_connections": 2.4069311333333334,
+            "gdn_mixer": 3.015231533333333,
+            "sparse_attention_mixer": 4.253542422222222,
+            "moe_elapsed": 8.238565466666667,
+            "vocabulary_head": 0.5648601555555556
+          },
+          "selected_kernel_timings": {
+            "hc_down_hmma_small_v100_kernel": {
+              "calls": 3726,
+              "mean_us": 8.231794417606013
+            },
+            "volta_gdn_qpn_conv_control_kernel": {
+              "calls": 1380,
+              "mean_us": 51.1112652173913
+            },
+            "indexer_score_mma_kernel": {
+              "calls": 460,
+              "mean_us": 126.58021739130434
+            }
+          }
+        },
+        "current_patch": {
+          "sqlite": ".work/runs/copy35-prose-final/trace/patched/131072.sqlite",
+          "complete_eight_column_rounds": 46,
+          "mean_ms_per_round": {
+            "round": 21.947679565217392,
+            "hyper_connections": 3.1208333260869567,
+            "gdn_mixer": 3.3644236304347825,
+            "sparse_attention_mixer": 4.306481173913044,
+            "moe_elapsed": 8.846380608695652,
+            "vocabulary_head": 1.1874623913043478
+          },
+          "selected_kernel_timings": {
+            "hc_down_narrow_kernel": {
+              "calls": 86,
+              "mean_us": 24.218593023255814
+            },
+            "hc_down_volta_kernel": {
+              "calls": 4042,
+              "mean_us": 13.526180603661555
+            },
+            "hc_finish_down_volta_kernel": {
+              "calls": 4042,
+              "mean_us": 4.126898565066798
+            },
+            "hc_up_mix_kernel": {
+              "calls": 86,
+              "mean_us": 16.764058139534885
+            },
+            "hc_up_volta_kernel": {
+              "calls": 4042,
+              "mean_us": 14.179295893122216
+            },
+            "qsa_score_kernel": {
+              "calls": 10,
+              "mean_us": 150.8851
+            },
+            "qsa_tile_score_kernel": {
+              "calls": 470,
+              "mean_us": 41.97592340425532
+            },
+            "qsa_split_select_kernel": {
+              "calls": 480,
+              "mean_us": 45.1881
+            },
+            "moe_decode_down_rows_kernel": {
+              "calls": 1920,
+              "mean_us": 79.29524479166668
+            },
+            "q8_lookup_gdn_projection": {
+              "calls": 1410,
+              "mean_us": 39.461098581560286
+            }
+          }
+        },
+        "unscoped_patch": {
+          "sqlite": ".work/runs/copy35-fusion-bank/trace/patched/131072.sqlite",
+          "complete_eight_column_rounds": 46,
+          "mean_ms_per_round": {
+            "round": 21.97021554347826,
+            "hyper_connections": 3.149254586956522,
+            "gdn_mixer": 3.3605180217391304,
+            "sparse_attention_mixer": 4.300895804347826,
+            "moe_elapsed": 8.855710217391305,
+            "vocabulary_head": 1.1895225
+          },
+          "selected_kernel_timings": {
+            "hc_down_narrow_kernel": {
+              "calls": 86,
+              "mean_us": 24.135953488372092
+            },
+            "hc_down_volta_kernel": {
+              "calls": 4042,
+              "mean_us": 13.647131865413161
+            },
+            "hc_finish_down_volta_kernel": {
+              "calls": 4042,
+              "mean_us": 4.2233401781296385
+            },
+            "hc_up_mix_kernel": {
+              "calls": 86,
+              "mean_us": 16.835197674418602
+            },
+            "hc_up_volta_kernel": {
+              "calls": 4042,
+              "mean_us": 14.300333993072735
+            },
+            "qsa_tile_score_kernel": {
+              "calls": 480,
+              "mean_us": 41.95455833333333
+            },
+            "qsa_split_select_kernel": {
+              "calls": 480,
+              "mean_us": 45.05914166666667
+            },
+            "moe_decode_down_rows_kernel": {
+              "calls": 1920,
+              "mean_us": 79.57485625
+            },
+            "q8_lookup_gdn_projection": {
+              "calls": 1410,
+              "mean_us": 39.398254609929076
+            }
+          }
+        }
+      }
+    }
+  ],
+  "qualification": {
+    "raw_evidence": ".work/runs/copy35-prose-final",
+    "operation_tests": [
+      ".work/runs/copy35-prose-final/hyper_connection.log",
+      ".work/runs/copy35-prose-final/qsa_indexer.log"
+    ],
+    "trace_summary": "copy-35b-verification.json",
+    "packed_gdn_test": ".work/runs/copy35-fusion-bank/lookup_gdn_panel.log",
+    "retired_moe_and_head_trial": ".work/runs/copy35-fusion-qualification"
+  },
+  "copy_rates": [
+    {
+      "prompt_tokens": 32768,
+      "previous_tok_s": 348.0010896119025,
+      "unscoped_tok_s": 377.7514578023915,
+      "current_tok_s": 377.8380478719466,
+      "donor_tok_s": 451.51744609530306
+    },
+    {
+      "prompt_tokens": 65536,
+      "previous_tok_s": 339.86062850015963,
+      "unscoped_tok_s": 375.1142687265797,
+      "current_tok_s": 375.6211282174205,
+      "donor_tok_s": 437.74331557172985
+    },
+    {
+      "prompt_tokens": 131072,
+      "previous_tok_s": 327.00890454359546,
+      "unscoped_tok_s": 369.21098525717207,
+      "current_tok_s": 369.3454510631307,
+      "donor_tok_s": 422.3460316581726
+    }
+  ]
+}

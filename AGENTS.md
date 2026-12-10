@@ -9,7 +9,8 @@ The donor vendors the CUTLASS v4.4.2 headers at
 included in the patch. The historical donor binary's local K8V4 modification
 does not occur in the patch.
 
-The current build for the README benchmarks on this host is
+The 35B README benchmarks on this host use
+`.work/copy35-prose-final-build/apps/ninfer-serve`. The retained 27B measurements use
 `.work/wave1-proof-build/apps/ninfer-serve`. The earlier
 [decode qualification](results/sm70-decode/carbon-review/README.md) records cold
 300-token generations on stock, v14 and ninfer-volta. The v14 executable is
@@ -90,6 +91,26 @@ proposal widths from one through six. Adaptive decoding uses this route. Fused
 fixed-width proposals use original attention. Separate CUDA Graphs cover short and full rings. The benchmark
 report gives the matched arguments, confidence floors and rates separately for
 8K prose and the shorter prompts. [300-token results](results/sm70-decode/carbon-review/README.md)
+
+The single-device 35B model reserves a prepared FP16 activation plane for its
+eligible Q8 projections when a greedy lookup round verifies seven drafts
+plus the anchor. The lookup pass has its own CUDA graph. The tensor-core
+route accumulates in FP32 and restores input values that could not be
+represented exactly in the plane. Inputs needing a full replay use a BF16
+warp reduction. The loader packs the eligible combined GDN input weight into
+row panels in device memory. QKV and z share one prepared input. The fused
+projection writes raw QKV for prefix commit and produces convolution outputs
+and BF16-derived controls for the recurrence.
+
+In eight-column context-lookup verification, 35B BF16 hyper-connections use
+split-K Volta tensor-core
+products with FP32 accumulation and retain the FP32 residual stack. Their
+normalized and low-rank inputs use a pair of FP16 values, with FP32 replay
+for tiles outside that range. The short sparse-indexer route normalizes and
+rotates each query once, then scores tiles of blocks in FP32. Ordinary DFlash2
+verification keeps the earlier hyper-connection and indexer arithmetic.
+[Prose recovery](results/sm70-decode/35b-prose-recovery.json)
+[Copy-decode results](results/sm70-decode/long-context-copy.json)
 
 ## Reproduce on the PG500
 

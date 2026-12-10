@@ -4,7 +4,7 @@
   "source_commits": {
     "ninfer-volta": "ccad49ba1236aeff0fc82e5d806bde1aa9250775",
     "ninfer-all": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
-    "ninfer-volta-patch": "ffa37c348b7127975024af5ac19fa8b472b9b0e1"
+    "ninfer-volta-patch": "4951b2c356c9a0bcab188184f5b8a70e6f3ad3d8"
   },
   "restored_service": "qwen4-35b-a3b-q4-1m",
   "comparison": [
@@ -2693,17 +2693,17 @@
           "depth": 32768,
           "prompt_tokens": 32768,
           "output": 1000,
-          "wall_s": 9.5964908899914,
-          "ttft_s": 0.41605663497466594,
-          "engine_ttft_s": 0.407123452,
+          "wall_s": 9.651266342989402,
+          "ttft_s": 0.3884932250075508,
+          "engine_ttft_s": 0.379832642,
           "cached": 32512,
           "computed": 256,
-          "prefill_s": 0.223639876,
-          "prefill_tps": 1144.6974688896717,
-          "decode_s": 9.180109216,
-          "decode_tps": 108.82223473538248,
-          "client_decode_tps": 108.81838181609841,
-          "peak_vram_mib": 29352,
+          "prefill_s": 0.223330069,
+          "prefill_tps": 1146.2854113030342,
+          "decode_s": 9.262456775,
+          "decode_tps": 107.85475433433264,
+          "client_decode_tps": 107.85107086997932,
+          "peak_vram_mib": 29364,
           "finish": "output_limit",
           "backend": "dflash2",
           "endpoint": "/v1/completions",
@@ -2711,18 +2711,18 @@
           "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
           "speculative": {
             "accepted_per_position": [
-              285,
-              106,
-              41,
-              16,
-              7,
+              284,
+              114,
+              40,
+              15,
+              6,
               4,
-              2
+              1
             ],
-            "accepted_tokens": 461,
+            "accepted_tokens": 464,
             "backend": "dflash2",
             "draft_window": 7,
-            "drafted_tokens": 3766,
+            "drafted_tokens": 3745,
             "fallback_steps": 0,
             "ngram_accepted_tokens": 0,
             "ngram_archive": {
@@ -2740,7 +2740,7 @@
             "ngram_archive_rounds": 0,
             "ngram_drafted_tokens": 0,
             "ngram_rounds": 0,
-            "rounds": 538,
+            "rounds": 535,
             "rounds_per_window": [
               0,
               0,
@@ -2748,13 +2748,13 @@
               0,
               0,
               0,
-              538
+              535
             ],
-            "window_transitions": 35
+            "window_transitions": 32
           },
           "output_text_sha256": "2446127f3567c3b5bf7fac1d8f73660335fd400d580d9e585829bef4d3512a30",
           "argv": [
-            "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+            "/models/ninfer-volta-patch/.work/copy35-prose-final-build/apps/ninfer-serve",
             "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
             "--model-id",
             "bench",
@@ -2774,9 +2774,9 @@
             "--kv-dtype",
             "fp8",
             "--request-log-jsonl",
-            "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/requests.jsonl",
+            "/models/ninfer-volta-patch/.work/runs/copy35-prose-final/warm/35b-patched/requests.jsonl",
             "--device-profile-path",
-            "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/profile.json",
+            "/models/ninfer-volta-patch/.work/runs/copy35-prose-final/warm/35b-patched/profile.json",
             "--kv-capacity",
             "133120",
             "--ngram-table",
@@ -2819,47 +2819,47 @@
           },
           "decode_intervals": [
             {
-              "seconds": 1.000016758,
-              "committed_tokens": 104
+              "seconds": 1.000002368,
+              "committed_tokens": 105
             },
             {
-              "seconds": 0.999986396,
-              "committed_tokens": 108
-            },
-            {
-              "seconds": 0.999999753,
-              "committed_tokens": 111
-            },
-            {
-              "seconds": 0.999999673,
+              "seconds": 0.999993255,
               "committed_tokens": 102
             },
             {
-              "seconds": 0.999994504,
-              "committed_tokens": 103
+              "seconds": 1.000006197,
+              "committed_tokens": 110
             },
             {
-              "seconds": 0.999971871,
-              "committed_tokens": 111
+              "seconds": 0.999999565,
+              "committed_tokens": 101
             },
             {
-              "seconds": 1.000032906,
+              "seconds": 1.000000907,
               "committed_tokens": 100
             },
             {
-              "seconds": 0.999988932,
+              "seconds": 0.99999973,
+              "committed_tokens": 107
+            },
+            {
+              "seconds": 1.000005744,
               "committed_tokens": 108
+            },
+            {
+              "seconds": 0.999988375,
+              "committed_tokens": 104
             }
           ],
-          "peak_decode_tps": 111.00312240683019,
-          "path": "private_long_anchor",
+          "peak_decode_tps": 109.99931833422428,
+          "path": ".work/runs/copy35-prose-final/warm/35b-patched",
           "prime": {
+            "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
             "prompt_tokens": 32768,
             "cached": 0,
             "computed": 32768,
-            "ttft_s": 10.89205906400457,
             "output": 8,
-            "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea"
+            "ttft_s": 10.910950246005086
           }
         }
       }
@@ -3183,17 +3183,17 @@
           "depth": 65536,
           "prompt_tokens": 65536,
           "output": 1000,
-          "wall_s": 9.39609919101349,
-          "ttft_s": 0.44676483699004166,
-          "engine_ttft_s": 0.42984931800000004,
+          "wall_s": 9.510322271991754,
+          "ttft_s": 0.4409777910041157,
+          "engine_ttft_s": 0.424110602,
           "cached": 65280,
           "computed": 256,
-          "prefill_s": 0.226375558,
-          "prefill_tps": 1130.8641368429007,
-          "decode_s": 8.948896808,
-          "decode_tps": 111.63387190999107,
-          "client_decode_tps": 111.6284139669973,
-          "peak_vram_mib": 29354,
+          "prefill_s": 0.22717646,
+          "prefill_tps": 1126.8773181869283,
+          "decode_s": 9.068895147,
+          "decode_tps": 110.15674829259332,
+          "client_decode_tps": 110.15129065769155,
+          "peak_vram_mib": 29366,
           "finish": "output_limit",
           "backend": "dflash2",
           "endpoint": "/v1/completions",
@@ -3201,18 +3201,18 @@
           "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
           "speculative": {
             "accepted_per_position": [
-              268,
+              270,
               110,
-              54,
+              53,
               28,
-              15,
+              13,
               10,
               4
             ],
-            "accepted_tokens": 489,
+            "accepted_tokens": 488,
             "backend": "dflash2",
             "draft_window": 7,
-            "drafted_tokens": 3563,
+            "drafted_tokens": 3570,
             "fallback_steps": 1,
             "ngram_accepted_tokens": 0,
             "ngram_archive": {
@@ -3230,7 +3230,7 @@
             "ngram_archive_rounds": 0,
             "ngram_drafted_tokens": 0,
             "ngram_rounds": 0,
-            "rounds": 509,
+            "rounds": 510,
             "rounds_per_window": [
               0,
               0,
@@ -3238,13 +3238,13 @@
               0,
               0,
               0,
-              509
+              510
             ],
-            "window_transitions": 16
+            "window_transitions": 20
           },
           "output_text_sha256": "a077f8a1ad3ccb7451726061045c59282f1c38cacb5356b119f8908f5e7602d1",
           "argv": [
-            "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+            "/models/ninfer-volta-patch/.work/copy35-prose-final-build/apps/ninfer-serve",
             "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
             "--model-id",
             "bench",
@@ -3264,9 +3264,9 @@
             "--kv-dtype",
             "fp8",
             "--request-log-jsonl",
-            "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/requests.jsonl",
+            "/models/ninfer-volta-patch/.work/runs/copy35-prose-final/warm/35b-patched/requests.jsonl",
             "--device-profile-path",
-            "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/profile.json",
+            "/models/ninfer-volta-patch/.work/runs/copy35-prose-final/warm/35b-patched/profile.json",
             "--kv-capacity",
             "133120",
             "--ngram-table",
@@ -3309,43 +3309,47 @@
           },
           "decode_intervals": [
             {
-              "seconds": 1.000001992,
-              "committed_tokens": 100
+              "seconds": 0.999970619,
+              "committed_tokens": 96
             },
             {
-              "seconds": 0.999995641,
-              "committed_tokens": 107
+              "seconds": 0.999993079,
+              "committed_tokens": 106
             },
             {
-              "seconds": 1.000000414,
+              "seconds": 1.000006877,
+              "committed_tokens": 112
+            },
+            {
+              "seconds": 0.999998932,
               "committed_tokens": 110
             },
             {
-              "seconds": 1.000003351,
-              "committed_tokens": 110
+              "seconds": 0.999993233,
+              "committed_tokens": 113
             },
             {
-              "seconds": 0.999999737,
-              "committed_tokens": 132
+              "seconds": 0.99999989,
+              "committed_tokens": 138
             },
             {
-              "seconds": 0.999985233,
-              "committed_tokens": 121
-            },
-            {
-              "seconds": 1.000011911,
+              "seconds": 1.000006514,
               "committed_tokens": 104
+            },
+            {
+              "seconds": 0.999991253,
+              "committed_tokens": 99
             }
           ],
-          "peak_decode_tps": 132.00003471600914,
-          "path": "private_long_anchor",
+          "peak_decode_tps": 138.00001518000167,
+          "path": ".work/runs/copy35-prose-final/warm/35b-patched",
           "prime": {
+            "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
             "prompt_tokens": 65536,
             "cached": 32512,
             "computed": 33024,
-            "ttft_s": 11.807907095993869,
             "output": 8,
-            "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce"
+            "ttft_s": 11.764969779993407
           }
         }
       }
@@ -3677,17 +3681,17 @@
           "depth": 131072,
           "prompt_tokens": 131072,
           "output": 1000,
-          "wall_s": 10.272100856003817,
-          "ttft_s": 0.5973767559917178,
-          "engine_ttft_s": 0.574083031,
+          "wall_s": 10.394140442018397,
+          "ttft_s": 0.6163104780134745,
+          "engine_ttft_s": 0.583208346,
           "cached": 130560,
           "computed": 512,
-          "prefill_s": 0.423285297,
-          "prefill_tps": 1209.586072629402,
-          "decode_s": 9.673965116,
-          "decode_tps": 103.26685986780438,
-          "client_decode_tps": 103.2587585622985,
-          "peak_vram_mib": 29352,
+          "prefill_s": 0.423650209,
+          "prefill_tps": 1208.5441931175822,
+          "decode_s": 9.777145263,
+          "decode_tps": 102.17706427872677,
+          "client_decode_tps": 102.16990924137706,
+          "peak_vram_mib": 29364,
           "finish": "output_limit",
           "backend": "dflash2",
           "endpoint": "/v1/completions",
@@ -3695,18 +3699,18 @@
           "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
           "speculative": {
             "accepted_per_position": [
-              285,
-              103,
+              282,
+              109,
               38,
               16,
               6,
               1,
               1
             ],
-            "accepted_tokens": 450,
+            "accepted_tokens": 453,
             "backend": "dflash2",
             "draft_window": 7,
-            "drafted_tokens": 3843,
+            "drafted_tokens": 3822,
             "fallback_steps": 0,
             "ngram_accepted_tokens": 0,
             "ngram_archive": {
@@ -3724,7 +3728,7 @@
             "ngram_archive_rounds": 0,
             "ngram_drafted_tokens": 0,
             "ngram_rounds": 0,
-            "rounds": 549,
+            "rounds": 546,
             "rounds_per_window": [
               0,
               0,
@@ -3732,13 +3736,13 @@
               0,
               0,
               0,
-              549
+              546
             ],
-            "window_transitions": 32
+            "window_transitions": 33
           },
           "output_text_sha256": "e3e56982572eaab73c64a84c65aff9c87989e9e859f054d696c2e1bfd185a592",
           "argv": [
-            "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+            "/models/ninfer-volta-patch/.work/copy35-prose-final-build/apps/ninfer-serve",
             "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
             "--model-id",
             "bench",
@@ -3758,9 +3762,9 @@
             "--kv-dtype",
             "fp8",
             "--request-log-jsonl",
-            "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/requests.jsonl",
+            "/models/ninfer-volta-patch/.work/runs/copy35-prose-final/warm/35b-patched/requests.jsonl",
             "--device-profile-path",
-            "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/profile.json",
+            "/models/ninfer-volta-patch/.work/runs/copy35-prose-final/warm/35b-patched/profile.json",
             "--kv-capacity",
             "133120",
             "--ngram-table",
@@ -3803,47 +3807,51 @@
           },
           "decode_intervals": [
             {
-              "seconds": 0.999996364,
-              "committed_tokens": 86
+              "seconds": 1.000001809,
+              "committed_tokens": 82
             },
             {
-              "seconds": 1.000002476,
+              "seconds": 1.000002147,
               "committed_tokens": 99
             },
             {
-              "seconds": 1.000015748,
-              "committed_tokens": 98
+              "seconds": 1.000000507,
+              "committed_tokens": 90
             },
             {
-              "seconds": 0.999984846,
-              "committed_tokens": 109
+              "seconds": 0.999992732,
+              "committed_tokens": 113
             },
             {
-              "seconds": 1.000001816,
+              "seconds": 1.00000431,
               "committed_tokens": 122
             },
             {
-              "seconds": 0.99999657,
-              "committed_tokens": 99
+              "seconds": 1.000003431,
+              "committed_tokens": 96
             },
             {
-              "seconds": 1.000001887,
+              "seconds": 1.000001401,
               "committed_tokens": 112
             },
             {
-              "seconds": 0.999999538,
-              "committed_tokens": 106
+              "seconds": 0.999989988,
+              "committed_tokens": 105
+            },
+            {
+              "seconds": 1.000001455,
+              "committed_tokens": 105
             }
           ],
-          "peak_decode_tps": 121.99977844840235,
-          "path": "private_long_anchor",
+          "peak_decode_tps": 121.99947418226627,
+          "path": ".work/runs/copy35-prose-final/warm/35b-patched",
           "prime": {
+            "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
             "prompt_tokens": 131072,
             "cached": 0,
             "computed": 131072,
-            "ttft_s": 47.20549182701507,
             "output": 8,
-            "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d"
+            "ttft_s": 47.20026268999209
           }
         }
       }
@@ -4894,14 +4902,1092 @@
   },
   "current_patch": {
     "benchmark_date": "2026-12-10",
-    "binary_sha256": "00f47099259dc783218f3c1580eb6feb785fdef24dd13a2e21d8f3a0d5c96b5e",
-    "mail_patch_sha256": "df14c322eb3ead8a827a1434770204d600c34456f1cb2568b15353f51b6f8154",
+    "binary_sha256": "369cbb7bf30cefe6fd55675cc0602318ee722e9f465638507f2f1b17eb61259d",
+    "mail_patch_sha256": "6f8e2e4795a1234f55f3a44e8bde69965ff000cacb0a6eb0a117e1df4e2e53f2",
     "prefill_chunks": {
       "27b": 4096,
       "35b": 4096
     },
     "35b_proposal_head": "optimized",
     "35b_draft_min_p": 0.5,
-    "raw_evidence": ".work/runs/readme-current-long-context"
-  }
+    "raw_evidence": ".work/runs/copy35-prose-final",
+    "source_commit": "4951b2c356c9a0bcab188184f5b8a70e6f3ad3d8",
+    "compiled_source_commit": "2ae7d4c4b7c4dfd6c5d02280e52e356e7d6ed11c",
+    "binary": ".work/copy35-prose-final-build/apps/ninfer-serve",
+    "build_method": "SM70 relink with recompiled objects",
+    "retained_archives": ".work/copy35-lookup-build",
+    "native_cuda_image_listing": ".work/copy35-prose-final-build/native-images.txt"
+  },
+  "model_builds": {
+    "27B": {
+      "benchmark_date": "2026-12-10",
+      "binary_sha256": "00f47099259dc783218f3c1580eb6feb785fdef24dd13a2e21d8f3a0d5c96b5e",
+      "mail_patch_sha256": "df14c322eb3ead8a827a1434770204d600c34456f1cb2568b15353f51b6f8154",
+      "prefill_chunks": {
+        "27b": 4096,
+        "35b": 4096
+      },
+      "35b_proposal_head": "optimized",
+      "35b_draft_min_p": 0.5,
+      "raw_evidence": ".work/runs/readme-current-long-context",
+      "source_commit": "ffa37c348b7127975024af5ac19fa8b472b9b0e1"
+    },
+    "35B": {
+      "source_commit": "4951b2c356c9a0bcab188184f5b8a70e6f3ad3d8",
+      "compiled_source_commit": "2ae7d4c4b7c4dfd6c5d02280e52e356e7d6ed11c",
+      "binary_sha256": "369cbb7bf30cefe6fd55675cc0602318ee722e9f465638507f2f1b17eb61259d",
+      "mail_patch_sha256": "6f8e2e4795a1234f55f3a44e8bde69965ff000cacb0a6eb0a117e1df4e2e53f2",
+      "binary": ".work/copy35-prose-final-build/apps/ninfer-serve",
+      "raw_evidence": ".work/runs/copy35-prose-final",
+      "build_method": "SM70 relink with recompiled objects",
+      "retained_archives": ".work/copy35-lookup-build",
+      "native_cuda_image_listing": ".work/copy35-prose-final-build/native-images.txt"
+    }
+  },
+  "previous_35b_patch": [
+    {
+      "depth": 32768,
+      "prompt_tokens": 32768,
+      "output": 1000,
+      "wall_s": 9.5964908899914,
+      "ttft_s": 0.41605663497466594,
+      "engine_ttft_s": 0.407123452,
+      "cached": 32512,
+      "computed": 256,
+      "prefill_s": 0.223639876,
+      "prefill_tps": 1144.6974688896717,
+      "decode_s": 9.180109216,
+      "decode_tps": 108.82223473538248,
+      "client_decode_tps": 108.81838181609841,
+      "peak_vram_mib": 29352,
+      "finish": "output_limit",
+      "backend": "dflash2",
+      "endpoint": "/v1/completions",
+      "request_sha256": "cefc6ae3a5a9814d9ea3f65231ce32b9e807f89fe2cd3dd4c82791d3be54d771",
+      "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
+      "speculative": {
+        "accepted_per_position": [
+          285,
+          106,
+          41,
+          16,
+          7,
+          4,
+          2
+        ],
+        "accepted_tokens": 461,
+        "backend": "dflash2",
+        "draft_window": 7,
+        "drafted_tokens": 3766,
+        "fallback_steps": 0,
+        "ngram_accepted_tokens": 0,
+        "ngram_archive": {
+          "bound": false,
+          "enabled": false,
+          "generation": 0,
+          "published": false,
+          "sampling_seed": null,
+          "session_bytes": 0,
+          "sources": 0,
+          "total_bytes": 0
+        },
+        "ngram_archive_accepted_tokens": 0,
+        "ngram_archive_drafted_tokens": 0,
+        "ngram_archive_rounds": 0,
+        "ngram_drafted_tokens": 0,
+        "ngram_rounds": 0,
+        "rounds": 538,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          538
+        ],
+        "window_transitions": 35
+      },
+      "output_text_sha256": "2446127f3567c3b5bf7fac1d8f73660335fd400d580d9e585829bef4d3512a30",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "ram",
+        "--kv-resident",
+        "all",
+        "--prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7",
+        "--log-stats-interval-ms",
+        "1000"
+      ],
+      "startup_settings": {
+        "max_context": 133120,
+        "kv_capacity": 133120,
+        "prefill_chunk": 4096,
+        "cuda_graph": true,
+        "max_concurrency": 1,
+        "kv_cache": "fp8-e4m3-row256",
+        "prefix_reuse": true,
+        "mtp_policy": "adaptive",
+        "proposal_head": "optimized",
+        "speculative_backend": "dflash2",
+        "speculative_draft_window": 7,
+        "lookup_ngram": 8,
+        "lookup_draft_window": 7,
+        "draft_min_p": 0.5,
+        "prefill_align": 0
+      },
+      "decode_intervals": [
+        {
+          "seconds": 1.000016758,
+          "committed_tokens": 104
+        },
+        {
+          "seconds": 0.999986396,
+          "committed_tokens": 108
+        },
+        {
+          "seconds": 0.999999753,
+          "committed_tokens": 111
+        },
+        {
+          "seconds": 0.999999673,
+          "committed_tokens": 102
+        },
+        {
+          "seconds": 0.999994504,
+          "committed_tokens": 103
+        },
+        {
+          "seconds": 0.999971871,
+          "committed_tokens": 111
+        },
+        {
+          "seconds": 1.000032906,
+          "committed_tokens": 100
+        },
+        {
+          "seconds": 0.999988932,
+          "committed_tokens": 108
+        }
+      ],
+      "peak_decode_tps": 111.00312240683019,
+      "path": "private_long_anchor",
+      "prime": {
+        "prompt_tokens": 32768,
+        "cached": 0,
+        "computed": 32768,
+        "ttft_s": 10.89205906400457,
+        "output": 8,
+        "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea"
+      }
+    },
+    {
+      "depth": 65536,
+      "prompt_tokens": 65536,
+      "output": 1000,
+      "wall_s": 9.39609919101349,
+      "ttft_s": 0.44676483699004166,
+      "engine_ttft_s": 0.42984931800000004,
+      "cached": 65280,
+      "computed": 256,
+      "prefill_s": 0.226375558,
+      "prefill_tps": 1130.8641368429007,
+      "decode_s": 8.948896808,
+      "decode_tps": 111.63387190999107,
+      "client_decode_tps": 111.6284139669973,
+      "peak_vram_mib": 29354,
+      "finish": "output_limit",
+      "backend": "dflash2",
+      "endpoint": "/v1/completions",
+      "request_sha256": "fe470ea9fe6a29b4ecde23fc1a407cc2cf339b129250bfb2edecf6ec761614b9",
+      "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
+      "speculative": {
+        "accepted_per_position": [
+          268,
+          110,
+          54,
+          28,
+          15,
+          10,
+          4
+        ],
+        "accepted_tokens": 489,
+        "backend": "dflash2",
+        "draft_window": 7,
+        "drafted_tokens": 3563,
+        "fallback_steps": 1,
+        "ngram_accepted_tokens": 0,
+        "ngram_archive": {
+          "bound": false,
+          "enabled": false,
+          "generation": 0,
+          "published": false,
+          "sampling_seed": null,
+          "session_bytes": 0,
+          "sources": 0,
+          "total_bytes": 0
+        },
+        "ngram_archive_accepted_tokens": 0,
+        "ngram_archive_drafted_tokens": 0,
+        "ngram_archive_rounds": 0,
+        "ngram_drafted_tokens": 0,
+        "ngram_rounds": 0,
+        "rounds": 509,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          509
+        ],
+        "window_transitions": 16
+      },
+      "output_text_sha256": "a077f8a1ad3ccb7451726061045c59282f1c38cacb5356b119f8908f5e7602d1",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "ram",
+        "--kv-resident",
+        "all",
+        "--prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7",
+        "--log-stats-interval-ms",
+        "1000"
+      ],
+      "startup_settings": {
+        "max_context": 133120,
+        "kv_capacity": 133120,
+        "prefill_chunk": 4096,
+        "cuda_graph": true,
+        "max_concurrency": 1,
+        "kv_cache": "fp8-e4m3-row256",
+        "prefix_reuse": true,
+        "mtp_policy": "adaptive",
+        "proposal_head": "optimized",
+        "speculative_backend": "dflash2",
+        "speculative_draft_window": 7,
+        "lookup_ngram": 8,
+        "lookup_draft_window": 7,
+        "draft_min_p": 0.5,
+        "prefill_align": 0
+      },
+      "decode_intervals": [
+        {
+          "seconds": 1.000001992,
+          "committed_tokens": 100
+        },
+        {
+          "seconds": 0.999995641,
+          "committed_tokens": 107
+        },
+        {
+          "seconds": 1.000000414,
+          "committed_tokens": 110
+        },
+        {
+          "seconds": 1.000003351,
+          "committed_tokens": 110
+        },
+        {
+          "seconds": 0.999999737,
+          "committed_tokens": 132
+        },
+        {
+          "seconds": 0.999985233,
+          "committed_tokens": 121
+        },
+        {
+          "seconds": 1.000011911,
+          "committed_tokens": 104
+        }
+      ],
+      "peak_decode_tps": 132.00003471600914,
+      "path": "private_long_anchor",
+      "prime": {
+        "prompt_tokens": 65536,
+        "cached": 32512,
+        "computed": 33024,
+        "ttft_s": 11.807907095993869,
+        "output": 8,
+        "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce"
+      }
+    },
+    {
+      "depth": 131072,
+      "prompt_tokens": 131072,
+      "output": 1000,
+      "wall_s": 10.272100856003817,
+      "ttft_s": 0.5973767559917178,
+      "engine_ttft_s": 0.574083031,
+      "cached": 130560,
+      "computed": 512,
+      "prefill_s": 0.423285297,
+      "prefill_tps": 1209.586072629402,
+      "decode_s": 9.673965116,
+      "decode_tps": 103.26685986780438,
+      "client_decode_tps": 103.2587585622985,
+      "peak_vram_mib": 29352,
+      "finish": "output_limit",
+      "backend": "dflash2",
+      "endpoint": "/v1/completions",
+      "request_sha256": "b474741086f9f3e694942d71d4b962930f2cc170ac8f9c804047ec4b7646cb1c",
+      "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
+      "speculative": {
+        "accepted_per_position": [
+          285,
+          103,
+          38,
+          16,
+          6,
+          1,
+          1
+        ],
+        "accepted_tokens": 450,
+        "backend": "dflash2",
+        "draft_window": 7,
+        "drafted_tokens": 3843,
+        "fallback_steps": 0,
+        "ngram_accepted_tokens": 0,
+        "ngram_archive": {
+          "bound": false,
+          "enabled": false,
+          "generation": 0,
+          "published": false,
+          "sampling_seed": null,
+          "session_bytes": 0,
+          "sources": 0,
+          "total_bytes": 0
+        },
+        "ngram_archive_accepted_tokens": 0,
+        "ngram_archive_drafted_tokens": 0,
+        "ngram_archive_rounds": 0,
+        "ngram_drafted_tokens": 0,
+        "ngram_rounds": 0,
+        "rounds": 549,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          549
+        ],
+        "window_transitions": 32
+      },
+      "output_text_sha256": "e3e56982572eaab73c64a84c65aff9c87989e9e859f054d696c2e1bfd185a592",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/wave1-proof-build/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/readme-current-long-context/warm-35b-4096/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "ram",
+        "--kv-resident",
+        "all",
+        "--prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7",
+        "--log-stats-interval-ms",
+        "1000"
+      ],
+      "startup_settings": {
+        "max_context": 133120,
+        "kv_capacity": 133120,
+        "prefill_chunk": 4096,
+        "cuda_graph": true,
+        "max_concurrency": 1,
+        "kv_cache": "fp8-e4m3-row256",
+        "prefix_reuse": true,
+        "mtp_policy": "adaptive",
+        "proposal_head": "optimized",
+        "speculative_backend": "dflash2",
+        "speculative_draft_window": 7,
+        "lookup_ngram": 8,
+        "lookup_draft_window": 7,
+        "draft_min_p": 0.5,
+        "prefill_align": 0
+      },
+      "decode_intervals": [
+        {
+          "seconds": 0.999996364,
+          "committed_tokens": 86
+        },
+        {
+          "seconds": 1.000002476,
+          "committed_tokens": 99
+        },
+        {
+          "seconds": 1.000015748,
+          "committed_tokens": 98
+        },
+        {
+          "seconds": 0.999984846,
+          "committed_tokens": 109
+        },
+        {
+          "seconds": 1.000001816,
+          "committed_tokens": 122
+        },
+        {
+          "seconds": 0.99999657,
+          "committed_tokens": 99
+        },
+        {
+          "seconds": 1.000001887,
+          "committed_tokens": 112
+        },
+        {
+          "seconds": 0.999999538,
+          "committed_tokens": 106
+        }
+      ],
+      "peak_decode_tps": 121.99977844840235,
+      "path": "private_long_anchor",
+      "prime": {
+        "prompt_tokens": 131072,
+        "cached": 0,
+        "computed": 131072,
+        "ttft_s": 47.20549182701507,
+        "output": 8,
+        "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d"
+      }
+    }
+  ],
+  "unscoped_35b_patch": [
+    {
+      "depth": 32768,
+      "prompt_tokens": 32768,
+      "output": 1000,
+      "wall_s": 9.667896760016447,
+      "ttft_s": 0.4309250969963614,
+      "engine_ttft_s": 0.424602427,
+      "cached": 32512,
+      "computed": 256,
+      "prefill_s": 0.222667015,
+      "prefill_tps": 1149.6988002466373,
+      "decode_s": 9.236671515,
+      "decode_tps": 108.15584362588433,
+      "client_decode_tps": 108.1523291880892,
+      "peak_vram_mib": 29364,
+      "finish": "output_limit",
+      "backend": "dflash2",
+      "endpoint": "/v1/completions",
+      "request_sha256": "cefc6ae3a5a9814d9ea3f65231ce32b9e807f89fe2cd3dd4c82791d3be54d771",
+      "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
+      "speculative": {
+        "accepted_per_position": [
+          270,
+          101,
+          52,
+          22,
+          10,
+          8,
+          3
+        ],
+        "accepted_tokens": 466,
+        "backend": "dflash2",
+        "draft_window": 7,
+        "drafted_tokens": 3731,
+        "fallback_steps": 0,
+        "ngram_accepted_tokens": 1,
+        "ngram_archive": {
+          "bound": false,
+          "enabled": false,
+          "generation": 0,
+          "published": false,
+          "sampling_seed": null,
+          "session_bytes": 0,
+          "sources": 0,
+          "total_bytes": 0
+        },
+        "ngram_archive_accepted_tokens": 0,
+        "ngram_archive_drafted_tokens": 0,
+        "ngram_archive_rounds": 0,
+        "ngram_drafted_tokens": 7,
+        "ngram_rounds": 1,
+        "rounds": 533,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          532
+        ],
+        "window_transitions": 22
+      },
+      "output_text_sha256": "34a7fbbd77e34a18cf1971c805e4dbebae56c10a97c4cfcc597642739c1d1386",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/copy35-fusion-bank/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/copy35-fusion-bank/warm/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/copy35-fusion-bank/warm/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "ram",
+        "--kv-resident",
+        "all",
+        "--prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7",
+        "--log-stats-interval-ms",
+        "1000"
+      ],
+      "startup_settings": {
+        "max_context": 133120,
+        "kv_capacity": 133120,
+        "prefill_chunk": 4096,
+        "cuda_graph": true,
+        "max_concurrency": 1,
+        "kv_cache": "fp8-e4m3-row256",
+        "prefix_reuse": true,
+        "mtp_policy": "adaptive",
+        "proposal_head": "optimized",
+        "speculative_backend": "dflash2",
+        "speculative_draft_window": 7,
+        "lookup_ngram": 8,
+        "lookup_draft_window": 7,
+        "draft_min_p": 0.5,
+        "prefill_align": 0
+      },
+      "decode_intervals": [
+        {
+          "seconds": 1.000006653,
+          "committed_tokens": 111
+        },
+        {
+          "seconds": 1.000004347,
+          "committed_tokens": 99
+        },
+        {
+          "seconds": 0.99999663,
+          "committed_tokens": 101
+        },
+        {
+          "seconds": 0.99999867,
+          "committed_tokens": 109
+        },
+        {
+          "seconds": 1.000001095,
+          "committed_tokens": 101
+        },
+        {
+          "seconds": 1.000004794,
+          "committed_tokens": 126
+        },
+        {
+          "seconds": 0.999998258,
+          "committed_tokens": 113
+        },
+        {
+          "seconds": 0.999995515,
+          "committed_tokens": 89
+        },
+        {
+          "seconds": 0.999993053,
+          "committed_tokens": 120
+        }
+      ],
+      "peak_decode_tps": 125.99939595889576,
+      "path": ".work/runs/copy35-fusion-bank/warm/35b-patched",
+      "prime": {
+        "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
+        "prompt_tokens": 32768,
+        "cached": 0,
+        "computed": 32768,
+        "output": 8,
+        "ttft_s": 10.891571524000028
+      }
+    },
+    {
+      "depth": 65536,
+      "prompt_tokens": 65536,
+      "output": 1000,
+      "wall_s": 9.717059382004663,
+      "ttft_s": 0.42814460600493476,
+      "engine_ttft_s": 0.411710751,
+      "cached": 65280,
+      "computed": 256,
+      "prefill_s": 0.226244215,
+      "prefill_tps": 1131.5206446273112,
+      "decode_s": 9.28847183,
+      "decode_tps": 107.55267586358174,
+      "client_decode_tps": 107.54754716677672,
+      "peak_vram_mib": 29366,
+      "finish": "output_limit",
+      "backend": "dflash2",
+      "endpoint": "/v1/completions",
+      "request_sha256": "fe470ea9fe6a29b4ecde23fc1a407cc2cf339b129250bfb2edecf6ec761614b9",
+      "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
+      "speculative": {
+        "accepted_per_position": [
+          269,
+          105,
+          59,
+          19,
+          8,
+          8,
+          4
+        ],
+        "accepted_tokens": 472,
+        "backend": "dflash2",
+        "draft_window": 7,
+        "drafted_tokens": 3682,
+        "fallback_steps": 1,
+        "ngram_accepted_tokens": 0,
+        "ngram_archive": {
+          "bound": false,
+          "enabled": false,
+          "generation": 0,
+          "published": false,
+          "sampling_seed": null,
+          "session_bytes": 0,
+          "sources": 0,
+          "total_bytes": 0
+        },
+        "ngram_archive_accepted_tokens": 0,
+        "ngram_archive_drafted_tokens": 0,
+        "ngram_archive_rounds": 0,
+        "ngram_drafted_tokens": 0,
+        "ngram_rounds": 0,
+        "rounds": 526,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          526
+        ],
+        "window_transitions": 21
+      },
+      "output_text_sha256": "4788ec820ca32a8a04c2b946a43d8fee8592ace2caeb6b0324e39b15e087ec13",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/copy35-fusion-bank/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/copy35-fusion-bank/warm/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/copy35-fusion-bank/warm/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "ram",
+        "--kv-resident",
+        "all",
+        "--prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7",
+        "--log-stats-interval-ms",
+        "1000"
+      ],
+      "startup_settings": {
+        "max_context": 133120,
+        "kv_capacity": 133120,
+        "prefill_chunk": 4096,
+        "cuda_graph": true,
+        "max_concurrency": 1,
+        "kv_cache": "fp8-e4m3-row256",
+        "prefix_reuse": true,
+        "mtp_policy": "adaptive",
+        "proposal_head": "optimized",
+        "speculative_backend": "dflash2",
+        "speculative_draft_window": 7,
+        "lookup_ngram": 8,
+        "lookup_draft_window": 7,
+        "draft_min_p": 0.5,
+        "prefill_align": 0
+      },
+      "decode_intervals": [
+        {
+          "seconds": 0.999995723,
+          "committed_tokens": 96
+        },
+        {
+          "seconds": 1.000004329,
+          "committed_tokens": 100
+        },
+        {
+          "seconds": 1.000002662,
+          "committed_tokens": 105
+        },
+        {
+          "seconds": 1.000001749,
+          "committed_tokens": 107
+        },
+        {
+          "seconds": 0.999993916,
+          "committed_tokens": 118
+        },
+        {
+          "seconds": 1.000005923,
+          "committed_tokens": 138
+        },
+        {
+          "seconds": 1.000006322,
+          "committed_tokens": 109
+        },
+        {
+          "seconds": 0.999991813,
+          "committed_tokens": 95
+        }
+      ],
+      "peak_decode_tps": 137.99918263084126,
+      "path": ".work/runs/copy35-fusion-bank/warm/35b-patched",
+      "prime": {
+        "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
+        "prompt_tokens": 65536,
+        "cached": 32512,
+        "computed": 33024,
+        "output": 8,
+        "ttft_s": 11.766337248001946
+      }
+    },
+    {
+      "depth": 131072,
+      "prompt_tokens": 131072,
+      "output": 1000,
+      "wall_s": 10.673651860008249,
+      "ttft_s": 0.6254630259936675,
+      "engine_ttft_s": 0.592949833,
+      "cached": 130560,
+      "computed": 512,
+      "prefill_s": 0.423578686,
+      "prefill_tps": 1208.7482607658876,
+      "decode_s": 10.047431116,
+      "decode_tps": 99.42840000257833,
+      "client_decode_tps": 99.42090226432047,
+      "peak_vram_mib": 29364,
+      "finish": "output_limit",
+      "backend": "dflash2",
+      "endpoint": "/v1/completions",
+      "request_sha256": "b474741086f9f3e694942d71d4b962930f2cc170ac8f9c804047ec4b7646cb1c",
+      "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
+      "speculative": {
+        "accepted_per_position": [
+          297,
+          85,
+          37,
+          13,
+          6,
+          0,
+          0
+        ],
+        "accepted_tokens": 438,
+        "backend": "dflash2",
+        "draft_window": 7,
+        "drafted_tokens": 3920,
+        "fallback_steps": 1,
+        "ngram_accepted_tokens": 0,
+        "ngram_archive": {
+          "bound": false,
+          "enabled": false,
+          "generation": 0,
+          "published": false,
+          "sampling_seed": null,
+          "session_bytes": 0,
+          "sources": 0,
+          "total_bytes": 0
+        },
+        "ngram_archive_accepted_tokens": 0,
+        "ngram_archive_drafted_tokens": 0,
+        "ngram_archive_rounds": 0,
+        "ngram_drafted_tokens": 0,
+        "ngram_rounds": 0,
+        "rounds": 560,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          560
+        ],
+        "window_transitions": 35
+      },
+      "output_text_sha256": "212f81da7b4af499e262affb0ece1602526f6aaacf076f810ea688ee11aae09e",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/copy35-fusion-bank/apps/ninfer-serve",
+        "/models/ninfer-volta-patch/.work/35b-qualification-dflash2.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/copy35-fusion-bank/warm/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/copy35-fusion-bank/warm/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-IQ4_NL-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "ram",
+        "--kv-resident",
+        "all",
+        "--prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7",
+        "--log-stats-interval-ms",
+        "1000"
+      ],
+      "startup_settings": {
+        "max_context": 133120,
+        "kv_capacity": 133120,
+        "prefill_chunk": 4096,
+        "cuda_graph": true,
+        "max_concurrency": 1,
+        "kv_cache": "fp8-e4m3-row256",
+        "prefix_reuse": true,
+        "mtp_policy": "adaptive",
+        "proposal_head": "optimized",
+        "speculative_backend": "dflash2",
+        "speculative_draft_window": 7,
+        "lookup_ngram": 8,
+        "lookup_draft_window": 7,
+        "draft_min_p": 0.5,
+        "prefill_align": 0
+      },
+      "decode_intervals": [
+        {
+          "seconds": 1.000000823,
+          "committed_tokens": 81
+        },
+        {
+          "seconds": 0.999995676,
+          "committed_tokens": 100
+        },
+        {
+          "seconds": 1.000005035,
+          "committed_tokens": 107
+        },
+        {
+          "seconds": 0.999999044,
+          "committed_tokens": 91
+        },
+        {
+          "seconds": 0.99999444,
+          "committed_tokens": 99
+        },
+        {
+          "seconds": 1.000005283,
+          "committed_tokens": 101
+        },
+        {
+          "seconds": 0.999999959,
+          "committed_tokens": 113
+        },
+        {
+          "seconds": 1.000000504,
+          "committed_tokens": 97
+        },
+        {
+          "seconds": 1.000001626,
+          "committed_tokens": 106
+        }
+      ],
+      "peak_decode_tps": 113.00000463300019,
+      "path": ".work/runs/copy35-fusion-bank/warm/35b-patched",
+      "prime": {
+        "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
+        "prompt_tokens": 131072,
+        "cached": 0,
+        "computed": 131072,
+        "output": 8,
+        "ttft_s": 47.19469173401012
+      }
+    }
+  ]
 }

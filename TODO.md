@@ -43,6 +43,16 @@ Previous high-effort sessions hit account/context quota mid-run when reading lar
 
 *\*Unmatched 35B artifact weights/head/PLE table; used as architectural latency reference.*
 
+### `[ ]` Investigate 27B copy decode
+
+At 32,768 prompt tokens the archived donor stopped after copying 310 exact
+tokens of the 512-token request. It completed all 512 at 65,536 and 131,072.
+The donor uses adaptive MTP for this workload. Stock and patched both copied
+all 512 tokens and accepted 479 of 479 n-gram drafts at each depth, yet patched
+copy decode ran at 10.07–10.40 tok/s versus 56.30–64.66 tok/s on stock. Check the
+donor's early stop and profile the patched 16-column verification path against
+stock before changing the copy drafter. [Matched copy measurements](results/sm70-decode/long-context-copy.json)
+
 ---
 
 ## 1b. Trace-Verified Per-Round Gap Ledger (added 2026-12-10 — supersedes per-item estimates)
@@ -149,6 +159,7 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
 - **Budget**: Medium (~30–35K context tokens; already queued in `measurements.json` `remaining_decode_costs.35b`).
 - **Expected gain**: **`-0.8 to -1.3 ms/rnd` on 35B** (+6–9% across 35B DFlash2, MTP, and ordinary decode).
 - **Evidence & root cause**:
+  - Counting elapsed time across overlapping streams, the Q8 projection build spent 8.78 ms per 32K copy round in routed and shared MoE, compared with 8.05 ms for the donor. At 128K the elapsed times were 8.85 ms and 8.24 ms. The 144-CTA trial increased the patched times to 9.16 ms and 9.25 ms. [Copy measurements](results/sm70-decode/long-context-copy.json)
   - 35B decode still runs stock `gguf::detail::vec::moe_decode_{up,down_rows,down}_kernel` (`reg=128` on `up`, `blk=512` on `down_rows`), consuming **~26–29% of all 35B GPU kernel time** across ~14,000+ launches per trace slice.
   - Donor's `.work/donor/src/ops/moe/routed_swiglu/cuda/nvfp4/v100` (`h2048_i512_e256_k8`) uses non-persistent 1-tile-per-CTA `grouped_gate_up_decode_v100` (`8,808 B` SMEM) and 64-row `grouped_down_decode_v100` (`9,320 B` SMEM) at **`REG:64 STACK:0`, `__launch_bounds__(128, 8)` (8 CTAs/SM)** with **default L1/SMEM carveout** (avoiding costly SMEM carveout transitions between MoE and 32 KB layers), plus fused router/shared-expert prep with zero `cudaMemsetAsync`.
 - **Implementation steps**:

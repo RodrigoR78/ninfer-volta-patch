@@ -8,20 +8,39 @@ The patch adds dense INT8 prefill for Qwen3.8-27B, sparse FP8 prefill for Qwen4-
 
 Each cell reports **prefill / decode / copy** in tokens per second on one 32 GiB Tesla PG500-216. Prefill and decode come from a 1,000-token prose generation. All cold requests use one active sequence, CUDA Graphs, and a 133,120-token context limit. Prefill uses the engine's logged compute time. Decode and copy rates measure the client interval from first streamed text to completion.
 
-The current patched runs used chunk 4096 on both models. The 27B runs used adaptive MTP K3 with the optimized head. The 35B runs used adaptive DFlash2 K7 with the indexed head, confidence floor 0.5, and eight-token context lookup with up to seven drafts. The retained stock and donor controls used chunk 2048 and the full 35B proposal head. [Configuration experiments](results/configuration-parity.md)
+The patched runs used chunk 4096 on both models. The 27B runs used adaptive MTP K3 with the optimized head. The 35B runs used adaptive DFlash2 K7 with the indexed head, confidence floor 0.5, and eight-token context lookup with up to seven drafts. The patched 35B rows use the build with copy-specific verification kernels. The 27B rows use the retained build. The retained stock and donor controls used chunk 2048 and the full 35B proposal head. [Configuration experiments](results/configuration-parity.md)
 
 | Model | Prompt tokens | `ninfer-volta` control | `ninfer-all` control | `ninfer-volta-patch` current |
 |---|---:|---:|---:|---:|
 | 27B | 32,768 | 836.42 / 51.66 / 93.31† | 292.14 / 14.12 / 64.66 | 825.90 / 48.26 / 10.40 |
 | 27B | 65,536 | 741.14 / 51.32 / 87.80 | 264.67 / 14.21 / 61.68 | 729.23 / 48.43 / 10.32 |
 | 27B | 131,072 | 603.17 / 42.72 / 77.32 | 224.16 / 12.31 / 56.30 | 593.73 / 43.46 / 10.07 |
-| 35B | 32,768 | 3,308.36 / 125.79 / 451.52 | 2,159.33 / 86.85 / 326.36 | 3,032.21 / 110.46 / 327.18 |
-| 35B | 65,536 | 3,115.85 / 117.86 / 437.74 | 2,137.04 / 82.87 / 318.87 | 2,960.56 / 105.66 / 320.56 |
-| 35B | 131,072 | 2,889.66 / 113.49 / 422.35 | 2,098.21 / 81.82 / 306.78 | 2,791.64 / 106.17 / 306.07 |
+| 35B | 32,768 | 3,308.36 / 125.79 / 451.52 | 2,159.33 / 86.85 / 326.36 | 3,043.53 / 108.82 / 377.84 |
+| 35B | 65,536 | 3,115.85 / 117.86 / 437.74 | 2,137.04 / 82.87 / 318.87 | 2,966.64 / 104.71 / 375.62 |
+| 35B | 131,072 | 2,889.66 / 113.49 / 422.35 | 2,098.21 / 81.82 / 306.78 | 2,805.57 / 104.94 / 369.35 |
 
 **Copy** uses a separate cold request that seeds the assistant with the opening of a Python file and asks it to continue the copy. At each depth the engines receive identical input token IDs and a 512-token output limit. On 27B, stock and patched use a 12-token minimum match and draft up to 15 tokens. The archived 27B donor runs the workload with adaptive MTP because that build lacks a 27B copy drafter. All three 35B runs use eight-token context lookup with up to seven drafts. The dagger (†) marks the 27B donor’s 32,768-token run, which copied 310 tokens exactly before stopping. All other requests copied the full 512 tokens. The release builds report n-gram counts, and the donor reports aggregate speculation counts. [Copy measurements and output checks](results/sm70-decode/long-context-copy.json)
 
 The 27B donor uses a repack of the same weights. The 35B donor uses its archived neroued weights and embedded table. Both `ninfer-all` builds use the same 35B WaveCut artifact with an attached DFlash2 drafter and the external IQ4_NL table in RAM. [Per-request timings, prompt fingerprints, and launch flags](results/sm70-decode/long-context.json)
+
+The unscoped 35B copy optimizations changed which drafts matched during prose generation. Cold 32K prose took 573 rounds at 17.17 ms per round, up from 528 rounds at 17.13 ms per round. Restricting the new hyper-connection and indexer arithmetic to lookup verification brought cold 32K prose to 108.82 tokens/s in 527 rounds. All six cold and warm prose continuations match the pre-fusion build. [Prose recovery](results/sm70-decode/35b-prose-recovery.json)
+
+### 35B copy verification
+
+At 32,768 and 131,072 prompt tokens, both builds copied all 512 tokens exactly and accepted all 447 proposals in 64 verification rounds. The table reports mean milliseconds per round for the patched release minus the archived donor. MoE uses elapsed time across the routed and shared streams, so overlapping work is counted once. [Trace measurements](results/sm70-decode/copy-35b-verification.json)
+
+| Patched minus donor, ms per round | 32K before | 32K current | 128K before | 128K current |
+|---|---:|---:|---:|---:|
+| Hyper-connections | 1.54 | 0.72 | 1.53 | 0.71 |
+| GDN mixer | 1.32 | 0.36 | 1.32 | 0.35 |
+| Sparse attention mixer, including indexer | 0.64 | 0.52 | 1.19 | 0.05 |
+| Routed and shared MoE, elapsed | 0.72 | 0.73 | 0.61 | 0.61 |
+| Vocabulary head | 0.63 | 0.62 | 0.63 | 0.62 |
+| Total verification round | 5.16 | 3.30 | 5.54 | 2.65 |
+
+The eight-column context-lookup graph uses split-K hyper-connections, a fused Q8 GDN input projection, and tiled sparse-indexer scoring. The ordinary DFlash2 graph uses the previous hyper-connection and indexer arithmetic.
+
+The 144-CTA MoE schedule and the separately staged Q6 head increased latency in the trial.
 
 ### Warm prompt-cache replay
 
@@ -34,11 +53,11 @@ Each cell reports **sustained / peak decode** in tokens per second. Each engine 
 | 27B | 32,768 | 52.80 / 62.00 | 14.06 / 22.00 | 51.51 / 65.00 |
 | 27B | 65,536 | 46.00 / 57.00 | 13.77 / 20.00 | 46.29 / 58.00 |
 | 27B | 131,072 | 43.11 / 55.00 | 12.73 / 20.00 | 44.77 / 51.00 |
-| 35B | 32,768 | 121.38 / 133.00 | 91.07 / 110.00 | 108.82 / 111.00 |
-| 35B | 65,536 | 117.40 / 129.00 | 60.73 / 88.00 | 111.63 / 132.00 |
-| 35B | 131,072 | 114.78 / 129.00 | 60.14 / 85.00 | 103.26 / 122.00 |
+| 35B | 32,768 | 121.38 / 133.00 | 91.07 / 110.00 | 107.85 / 110.00 |
+| 35B | 65,536 | 117.40 / 129.00 | 60.73 / 88.00 | 110.15 / 138.00 |
+| 35B | 131,072 | 114.78 / 129.00 | 60.14 / 85.00 | 102.17 / 122.00 |
 
-At 128K on `ninfer-volta-patch`, warm replay reduced time to first text from 220.79 s to 0.40 s on 27B and from 46.98 s to 0.60 s on 35B. The patched 35B replay recomputed 512 prompt tokens. [Cache hits, first-token times, and decode samples](results/sm70-decode/long-context-warm.json)
+At 128K on `ninfer-volta-patch`, warm replay reduced time to first text from 220.79 s to 0.40 s on 27B and from 46.75 s to 0.62 s on 35B. The patched 35B replay recomputed 512 prompt tokens. [Cache hits, first-token times, and decode samples](results/sm70-decode/long-context-warm.json)
 
 ## Apply and build
 
