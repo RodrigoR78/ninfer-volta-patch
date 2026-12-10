@@ -165,7 +165,7 @@ def fixture(model, depth, block, donor=False):
                                "stream":True,"seed":body["seed"]},ids
 
 
-def request(folder,endpoint,body,ids=None,label="request"):
+def request(folder,endpoint,body,ids=None,label="request",*,timeout=600):
     path = folder/"requests.jsonl"
     start = path.stat().st_size if path.exists() else 0
     data=json.dumps(body,sort_keys=True,separators=(",",":")).encode()
@@ -178,7 +178,7 @@ def request(folder,endpoint,body,ids=None,label="request"):
             first=None
             pieces=[]
             t0=time.monotonic()
-            with urlopen(req,timeout=600) as stream:
+            with urlopen(req,timeout=timeout) as stream:
                 for raw in stream:
                     if not raw.startswith(b"data:") or raw[5:].strip()==b"[DONE]": continue
                     event=json.loads(raw[5:])

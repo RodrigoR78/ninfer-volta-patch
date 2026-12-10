@@ -1,5 +1,7 @@
 # PG500 Volta prefill qualification
 
+The project README compares 32K, 65K, and 128K cold prompts with 1,000 output tokens and the production speculation settings. [Long-context benchmark](../README.md#long-context-benchmark)
+
 The 300-token decode measurements compare stock, patched and donor binaries on the PG500. [SM70 decode qualification](sm70-decode/carbon-review/README.md)
 
 The tables below describe the retained v4 build. The SM70 fixes and their qualification evidence are recorded separately. [SM70 fix qualification](sm70-fixes/README.md)
