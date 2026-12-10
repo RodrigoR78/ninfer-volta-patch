@@ -1,0 +1,47 @@
+{
+  "upstream_release": "2026-12-09.1",
+  "upstream": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
+  "donor": "ccad49ba1236aeff0fc82e5d806bde1aa9250775",
+  "cuda": [
+    "Cuda compilation tools, release 12.9, V12.9.41",
+    "Build cuda_12.9.r12.9/compiler.35813241_0"
+  ],
+  "gcc": "13.4.0",
+  "cutlass": "NVIDIA CUTLASS v4.4.2 (da5e086dab31d63815acafdac9a9c5893b1c69e2)",
+  "hardware": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 580.196.07, 32768 MiB, 150.00 W",
+  "patch_sha256": "9128e1c8700f06c4b96a74300cc4a1c7d64efd525ba7e9f6d16ef2aacc48a801",
+  "cmake_cuda_architectures": "70",
+  "ninfer_cuda_ptx": false,
+  "implementation_tree": "0ced7569461d8b7f6223374bd7e55edb27fb55b1",
+  "verification_tree": "0ced7569461d8b7f6223374bd7e55edb27fb55b1",
+  "verification_parent": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
+  "artifact_verification": {
+    "manifest": "../artifacts.sha256",
+    "files_checked": 4,
+    "result": "pass",
+    "log": ".work/v5-input-checks.log"
+  },
+  "verification_commit": "0009803af408184b0db58a7f67d52028a8c3a6c4",
+  "verification_source": ".work/verified-v6",
+  "verification_build_directory": ".work/patched-sm70",
+  "compiler_cache": "The clean verification checkout and its separate build directory were mounted at the stock compiler paths in a private build namespace. ccache checks the source, transitive headers and compilation options.",
+  "baseline_source": ".work/stock-v5-src",
+  "baseline_server": ".work/stock-v5/apps/ninfer-serve",
+  "verified_server": ".work/patched-sm70/apps/ninfer-serve",
+  "window_gpu": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 32768, 150.00",
+  "native_images": {
+    ".work/stock-v5/apps/ninfer-serve": [
+      "sm_70"
+    ],
+    ".work/stock-v5/qualification/score": [
+      "sm_70"
+    ],
+    ".work/patched-sm70/apps/ninfer-serve": [
+      "sm_70"
+    ],
+    ".work/patched-sm70/qualification/score": [
+      "sm_70"
+    ]
+  },
+  "raw_evidence": ".work/runs/sm70-fixes"
+}

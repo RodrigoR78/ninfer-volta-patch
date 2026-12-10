@@ -1,0 +1,161 @@
+--- a/src/ops/linear/sm70/sm70_small.cu
++++ b/src/ops/linear/sm70/sm70_small.cu
+@@ -298,16 +298,9 @@
+     DestinationEpilogue epilogue;
+     for (const Destination& d : destinations) { epilogue.set[epilogue.count++] = d; }
+     epilogue.factor = row_factor(w);
+-    if (!x.data && qpn_dense_fp8(w)) {
+-        if (w.n == 16384 && w.k == 5120) {
+-            launch_qpn_gdn_direct(x, w, epilogue, stream);
+-        } else {
+-            launch_qpn_fp8_direct<false>(x, w, epilogue, stream);
+-        }
+-        return;
+-    }
+-    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) && x.tokens <= kSmallDirectTokens && x.data) {
+-        launch_qpn<false>(x, w, epilogue, stream);
++    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) && x.tokens <= kSmallDirectTokens) {
++        if (x.data) { launch_qpn<false>(x, w, epilogue, stream); }
++        else { launch_qpn_direct<false>(x, w, epilogue, stream); }
+         return;
+     }
+     const dim3 grid(static_cast<unsigned>((w.n + kSmallTileRows - 1) / kSmallTileRows));
+@@ -342,14 +335,12 @@
+         throw std::invalid_argument("sm70 small-T swiglu: unsupported weights or output");
+     }
+ #if defined(NINFER_TIER_VOLTA)
+-    if (joined && !x.data && qpn_dense_fp8(gate)) {
++    if (joined && (gate.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(gate)) &&
++        x.tokens <= kSmallDirectTokens) {
+         const auto factor = row_factor(gate);
+-        launch_qpn_fp8_direct<true>(x, gate, QpnGateUp{factor, factor, static_cast<__nv_bfloat16*>(out.data)}, stream);
+-        return;
+-    }
+-    if (joined && (gate.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(gate)) && x.tokens <= kSmallDirectTokens && x.data) {
+-        const auto factor = row_factor(gate);
+-        launch_qpn<true>(x, gate, QpnGateUp{factor, factor, static_cast<__nv_bfloat16*>(out.data)}, stream);
++        const QpnGateUp epilogue{factor, factor, static_cast<__nv_bfloat16*>(out.data)};
++        if (x.data) { launch_qpn<true>(x, gate, epilogue, stream); }
++        else { launch_qpn_direct<true>(x, gate, epilogue, stream); }
+         return;
+     }
+     const std::int32_t up_first   = joined ? rows : 0;
+--- a/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
++++ b/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
+@@ -344,17 +344,31 @@
+     }
+ }
+ 
+-template<class Epilogue>
+-void launch_qpn_gdn_direct(const Activation& x, const Weight& w, Epilogue epilogue, cudaStream_t stream) {
+-    const QpnFp8Weight weight{static_cast<const uint4*>(w.qdata)};
+-    const auto launch = [&]<int Warps>() {
+-        const auto kernel = qpn_projection_kernel<false, Warps, true, QpnFp8Weight, Epilogue>;
+-        kernel<<<w.n / 32, Warps * 32, 0, stream>>>(weight, nullptr, x.bf16, nullptr,
+-                                                         w.n, w.k, x.tokens, epilogue);
+-    };
+-    if (x.tokens <= 4) { launch.template operator()<4>(); }
+-    else { launch.template operator()<8>(); }
++template<bool Paired, int Warps, class W, class Epilogue>
++void launch_qpn_in_block(const Activation& x, const Weight& w, W weight, Epilogue epilogue,
++                         cudaStream_t stream) {
++    qpn_projection_kernel<Paired, Warps, true><<<w.n / 32, Warps * 32, 0, stream>>>(
++        weight, nullptr, x.bf16, nullptr, w.n, w.k, x.tokens, epilogue);
+     CUDA_CHECK(cudaGetLastError());
++}
++
++template<bool Paired, class Epilogue>
++void launch_qpn_direct(const Activation& x, const Weight& w, Epilogue epilogue, cudaStream_t stream) {
++    if (w.layout == QuantLayout::VoltaQpn) {
++        const QpnWeight weight{static_cast<const uint2*>(w.qdata),
++                               static_cast<const std::uint8_t*>(w.scales)};
++        launch_qpn_in_block<Paired, 16>(x, w, weight, epilogue, stream);
++        return;
++    }
++    if constexpr (!Paired) {
++        if (w.n == 16384 && w.k == 5120) {
++            const QpnFp8Weight weight{static_cast<const uint4*>(w.qdata)};
++            if (x.tokens <= 4) { launch_qpn_in_block<false, 4>(x, w, weight, epilogue, stream); }
++            else { launch_qpn_in_block<false, 8>(x, w, weight, epilogue, stream); }
++            return;
++        }
++    }
++    launch_qpn_fp8_direct<Paired>(x, w, epilogue, stream);
+ }
+ 
+ template<bool Paired, class Epilogue>
+--- a/tests/ops/linear/test_volta_nvfp4_qpn.cpp
++++ b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+@@ -17,6 +17,62 @@
+ 
+ namespace {
+ using namespace ninfer;
++
++// The FP16 conversion of 2^-30 is zero. An NVFP4 divisor of 2^-30 makes its
++// original BF16 product with a unit code and scale exactly one at the public output.
++bool tiny_minimum(bool swiglu) {
++    const int n = swiglu ? 34816 : 5120, k = swiglu ? 5120 : 17408;
++    const int rows = swiglu ? n / 2 : n;
++    const std::array<std::uint64_t, 2> shape{static_cast<unsigned>(n), static_cast<unsigned>(k)};
++    const float divisor = std::ldexp(1.0F, -30);
++    auto geometry = weight_geometry(QType::NVFP4, QuantLayout::BlockScaleK16M128x4, shape, 1);
++    std::vector<std::uint8_t> bytes(geometry.bytes);
++    for (int row = 0; row < n; row += rows) {
++        bytes[std::size_t(row) * k / 2] = 0x02; // E2M1 +1 in column zero.
++        bytes[weight_scale_offset(geometry, row, 0)] = 0x38; // E4M3 +1.
++    }
++    std::memcpy(bytes.data() + geometry.divisor_offset, &divisor, sizeof(divisor));
++    test::GuardedDeviceBuffer device_weight(bytes.size());
++    device_weight.copy_from_host(bytes.data(), bytes.size());
++    auto* payload = static_cast<std::byte*>(device_weight.data());
++    artifact::permute_volta_qpn(geometry, payload, nullptr);
++    geometry.layout = QuantLayout::VoltaQpn;
++    const WeightParent parent{geometry, payload, divisor};
++    const Weight w = native_weight(
++        {{shape.begin(), shape.end()}, {{&parent, 0, geometry.elements}}}, 1);
++    const auto want = test::f32_to_bf16(swiglu ? 1.0F / (1.0F + std::exp(-1.0F)) : 1.0F);
++    const auto policy = ops::LinearPolicy::A16Only;
++    for (const int tokens : {1, 4, 8}) {
++        const auto preferred = swiglu ? ops::linear_swiglu_workspace_capacity_bytes(
++                                            w.qtype, n, k, policy, tokens, tokens)
++                                      : ops::linear_workspace_capacity_bytes(
++                                            w.qtype, n, k, policy, tokens, tokens);
++        std::vector<std::uint16_t> input(std::size_t(tokens) * k);
++        for (int t = 0; t < tokens; ++t) { input[std::size_t(t) * k] = test::f32_to_bf16(divisor); }
++        test::GuardedDeviceBuffer dx(input.size() * 2), dy(std::size_t(tokens) * rows * 2);
++        dx.copy_from_host(input.data(), input.size() * 2);
++        Tensor x(dx.data(), DType::BF16, {k, tokens});
++        Tensor y(dy.data(), DType::BF16, {rows, tokens});
++        for (auto capacity : {preferred, std::size_t{1}}) {
++            WorkspaceArena scratch(std::max(std::size_t{1}, capacity));
++            if (swiglu) { ops::linear_swiglu(x, w, y, policy, scratch, nullptr); }
++            else { ops::linear(x, w, y, policy, scratch, nullptr); }
++            test::cuda_synchronize();
++            std::vector<std::uint16_t> output(std::size_t(tokens) * rows);
++            dy.copy_to_host(output.data(), output.size() * 2);
++            for (int t = 0; t < tokens; ++t) {
++                const auto value = output[std::size_t(t) * rows];
++                if (value != want) {
++                    std::cerr << (swiglu ? "SwiGLU" : "projection") << " tiny input T=" << tokens
++                              << " scratch=" << capacity << " got " << test::bf16_to_f32(value)
++                              << " expected " << test::bf16_to_f32(want) << '\n';
++                    return false;
++                }
++            }
++        }
++    }
++    return true;
++}
+ 
+ void check_projection(bool swiglu) {
+     const int n = swiglu ? 34816 : 5120, k = swiglu ? 5120 : 17408;
+@@ -117,6 +173,9 @@
+     if (ninfer::test::cuda_unavailable() ||
+         ninfer::ops::detail::current_device_compute_capability(0) != 70) { return 77; }
+     try {
++        const bool projection = tiny_minimum(false);
++        const bool gate_up = tiny_minimum(true);
++        if (!projection || !gate_up) { return 1; }
+         check_projection(false);
+         check_projection(true);
+         std::cout << "OK Volta NVFP4 narrow and wide projections\n";

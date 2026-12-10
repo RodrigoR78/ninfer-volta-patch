@@ -17,7 +17,7 @@ def summarize(values):
                 sample_sd=statistics.stdev(values) if len(values)>1 else None)
 
 
-def speed(root, models=("27b","35b")):
+def speed(root, models=("27b","35b"), reference=None):
     result = {}
     for model in models:
         for depth in (8192, 32768):
@@ -48,6 +48,13 @@ def speed(root, models=("27b","35b")):
                          for a,b in zip(stock,arms["volta"],strict=True))
                 summary["ratio_to_volta_mean"] = metrics["patched"]["prefill_tps"]["mean"]/metrics["volta"]["prefill_tps"]["mean"]
                 summary["reaches_90pct_volta"] = identical and summary["ratio_to_volta_mean"] >= .90
+            if reference is not None:
+                previous = reference[f"{model}-{depth}"]["metrics"]["patched"]
+                current = metrics["patched"]
+                summary["change_from_reference"] = {
+                    "prefill_pct": 100 * (current["prefill_tps"]["mean"] / previous["prefill_tps"]["mean"] - 1),
+                    "ttft_seconds": current["ttft_s"]["mean"] - previous["ttft_s"]["mean"],
+                    "peak_vram_mib": current["peak_vram_mib"]["maximum"] - previous["peak_vram_mib"]["maximum"]}
             result[f"{model}-{depth}"] = summary
     return result
 
@@ -59,7 +66,14 @@ def scores(root, models=("27b","35b")):
         reports = [load(next(path.rglob("report.json"))) for path in paths]
         if reports[0]["overall"]["scored_tokens"]!=reports[1]["overall"]["scored_tokens"]:
             raise ValueError(f"{model} score domain mismatch")
-        result[model] = dict(stock=reports[0]["overall"],patched=reports[1]["overall"],
+        geometry = [r["execution"] for r in reports]
+        evidence = {}
+        if any("forward_widths" in arm for arm in geometry):
+            for key in ("forward_widths","score_tile_widths","targets_sha256","profile_sha256"):
+                if geometry[0][key] != geometry[1][key]:
+                    raise ValueError(f"{model} unmatched scoring {key}")
+                evidence[key] = geometry[0][key]
+        result[model] = dict(**evidence, stock=reports[0]["overall"],patched=reports[1]["overall"],
                              logit_rows=compare(*(read(path/"logits.bin") for path in paths)))
     return result
 
@@ -69,5 +83,15 @@ if __name__=="__main__":
     parser.add_argument("mode",choices=("speed","quality"))
     parser.add_argument("directory",type=Path,help="directory containing the arm subdirectories")
     parser.add_argument("--models",nargs="+",choices=("27b","35b"),default=("27b","35b"))
+    parser.add_argument("--reference-speed", type=Path, help="prior speed summary for per-depth deltas")
+    parser.add_argument("--require-gates", action="store_true",
+                        help="exit unsuccessfully when a stock or matched-donor speed gate fails")
     args=parser.parse_args()
-    print(json.dumps((speed if args.mode=="speed" else scores)(args.directory,args.models),indent=2,allow_nan=False))
+    if (args.reference_speed or args.require_gates) and args.mode != "speed":
+        parser.error("--reference-speed and --require-gates apply to speed summaries")
+    result = (speed(args.directory,args.models,load(args.reference_speed) if args.reference_speed else None)
+              if args.mode == "speed" else scores(args.directory,args.models))
+    print(json.dumps(result,indent=2,allow_nan=False))
+    if args.require_gates and any(not group["beats_stock_range"] or
+                                  not group.get("reaches_90pct_volta", True) for group in result.values()):
+        raise SystemExit(1)

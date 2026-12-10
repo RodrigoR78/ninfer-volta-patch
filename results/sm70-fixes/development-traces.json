@@ -1,0 +1,59 @@
+{
+  "prompt_tokens": 8192,
+  "v4": {
+    "27b": {
+      "request_prefill_tps": 879.9373163591123,
+      "peak_vram_mib": 21542,
+      "correction_ms": 515.97477,
+      "trace": ".work/runs/dense-v2/candidate-v4/profile/27b-patched-1/prefill.nsys-rep"
+    },
+    "35b": {
+      "request_prefill_tps": 3116.8016977121447,
+      "peak_vram_mib": 24846,
+      "correction_ms": 66.810806,
+      "trace": ".work/runs/dense-v2/candidate-v4/profile/35b-patched-1/prefill.nsys-rep"
+    }
+  },
+  "first_fix": {
+    "27b": {
+      "request_prefill_tps": 840.5621665117253,
+      "peak_vram_mib": 21542,
+      "correction_ms": 1091.693037,
+      "trace": ".work/runs/v5-kernel-check/profile/27b-patched-1/prefill.nsys-rep"
+    },
+    "35b": {
+      "request_prefill_tps": 1203.3675387402864,
+      "peak_vram_mib": 24846,
+      "correction_ms": 4216.860146,
+      "trace": ".work/runs/v5-kernel-check/profile/35b-patched-1/prefill.nsys-rep"
+    }
+  },
+  "optimized_fix": {
+    "27b": {
+      "request_prefill_tps": 874.6696862701467,
+      "peak_vram_mib": 21542,
+      "correction_ms": 543.91496,
+      "trace": ".work/runs/v6-kernel-check/profile/27b-patched-1/prefill.nsys-rep"
+    },
+    "35b": {
+      "request_prefill_tps": 2940.046006178699,
+      "peak_vram_mib": 24846,
+      "correction_ms": 81.778914,
+      "trace": ".work/runs/v6-kernel-check/profile/35b-patched-1/prefill.nsys-rep"
+    }
+  },
+  "operation_probe": {
+    "raw_evidence": ".work/runs/v6-operation-probe",
+    "exit_codes": {
+      "gdn_input_proj_conv_snapshot": 0,
+      "gdn_input_proj": 0,
+      "sparse_attention": 0,
+      "hyper_connection": 0,
+      "softmax_attention": 0,
+      "gated_delta_net_two_stage": 0,
+      "linear_nvfp4_a16": 0,
+      "memcheck": 0
+    },
+    "service_reply": "READY"
+  }
+}

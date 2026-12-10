@@ -1,0 +1,15 @@
+diff --git a/tests/ops/linear_swiglu/test_nvfp4.cpp b/tests/ops/linear_swiglu/test_nvfp4.cpp
+index f0fd41093787740c55a5999d741ad1668374bf6d..1936d965ef7d79dd214b44e6a23a361b7f37f850 100644
+--- a/tests/ops/linear_swiglu/test_nvfp4.cpp
++++ b/tests/ops/linear_swiglu/test_nvfp4.cpp
+@@ -160,7 +160,9 @@ int check_negative_gate() {
+         failures += run_negative_gate("NVFP4 SwiGLU negative gate T=256 int8 grouped", 256,
+                                       ops::LinearPolicy::AllowNvfp4Int8, int8_workspace,
+                                       &int8_bits);
+-        WorkspaceArena a16_workspace(256);
++        const auto a16_bytes = ops::linear_swiglu_workspace_capacity_bytes(
++            weight.qtype, rows, k, ops::LinearPolicy::A16Only, 256, 256);
++        WorkspaceArena a16_workspace(std::max<std::size_t>(a16_bytes, 256));
+         failures += run_negative_gate("NVFP4 SwiGLU negative gate T=256 int8 grouped A16 baseline",
+                                       256, ops::LinearPolicy::A16Only, a16_workspace, &a16_bits);
+         if (int8_bits.size() == a16_bits.size() && !int8_bits.empty()) {

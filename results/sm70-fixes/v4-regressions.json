@@ -1,0 +1,59 @@
+{
+  "v4_source_tree": "87f4a219eeb60489a4df8921c270e973978061b1",
+  "fixture_tree": "705c81d650a1fece978b46db5b6e218cc34ddb09",
+  "evidence": ".work/runs/v4-regression-final",
+  "results": {
+    "gated_delta_net_two_stage": {
+      "exit_code": 240,
+      "diagnostics": [
+        "opposing exponents H=16/32 T=66 raw distinct-state prefix=65 out head=0: chunked-raw rel_l2=0 limit=0.0045 max_abs=0 gross_limit=5e-06 non_finite=0"
+      ]
+    },
+    "softmax_attention": {
+      "exit_code": 1,
+      "diagnostics": [
+        "causal_softmax_attention d256-h24-kv4 int8-g64 mapping=fragmented T=129 keys=129 envelope_max=129: non-finite value at index 393216"
+      ]
+    },
+    "sparse_attention": {
+      "exit_code": 134,
+      "diagnostics": [
+        "sparse probability gap=18 peak=0: exact mismatch at index 0",
+        "sparse probability gap=18 peak=64: exact mismatch at index 0",
+        "sparse probability gap=32 peak=0: exact mismatch at index 0",
+        "sparse probability gap=32 peak=64: exact mismatch at index 0",
+        "  what():  cudaDeviceSynchronize: misaligned address"
+      ]
+    },
+    "gdn_input_proj": {
+      "exit_code": 14,
+      "diagnostics": [
+        "FP8 GDN allocation failed at width 128 capacity 1",
+        "FP8 GDN allocation failed at width 128 capacity 35717631",
+        "FP8 GDN range mismatch at width 128 capacity 35717632 first value 0",
+        "FP8 GDN range mismatch at width 128 capacity 35717886 first value 0",
+        "FP8 GDN allocation failed at width 129 capacity 1",
+        "FP8 GDN allocation failed at width 129 capacity 35740927",
+        "FP8 GDN range mismatch at width 129 capacity 35740928 first value 0"
+      ]
+    },
+    "hyper_connection": {
+      "exit_code": 1,
+      "diagnostics": [
+        "hyper_connection H=2048 T=129 mixer mixed: reduction criterion failed at index 1 actual=0.5 reference=0.754897"
+      ]
+    }
+  },
+  "original_service_restored": true,
+  "optimized_probe": {
+    "source_tree": "0ced7569461d8b7f6223374bd7e55edb27fb55b1",
+    "evidence": ".work/runs/v6-kernel-check",
+    "individual_fixtures": {
+      "gated_delta_net_two_stage": 0,
+      "softmax_attention": 0,
+      "sparse_attention": 0,
+      "gdn_input_proj": 0,
+      "hyper_connection": 0
+    }
+  }
+}

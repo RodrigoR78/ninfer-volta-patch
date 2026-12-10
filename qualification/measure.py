@@ -6,6 +6,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import shlex
 import shutil
@@ -27,8 +28,12 @@ LIMIT = 40960
 CHUNK = 2048
 FIX = json.loads(gzip.decompress((HERE/"prompts.json.gz").read_bytes()))
 BASE = "http://127.0.0.1:" + str(PORT)
-OPS = ("gated_delta_net_two_stage","sparse_attention","softmax_attention","linear_nvfp4_a16",
-       "gdn_input_proj","gdn_input_proj_conv_snapshot","hyper_connection")
+BASE_OPS = ("gated_delta_net_two_stage","sparse_attention","softmax_attention","linear_nvfp4_a16",
+            "gdn_input_proj","gdn_input_proj_conv_snapshot","hyper_connection")
+OPS = (*BASE_OPS,
+       "linear_volta_nvfp4_qpn","linear_swiglu_nvfp4","linear_q4_a16","linear_q8_a16","linear_bf16_a16",
+       "linear_volta_fp8_qpn","linear_fp8_a16","linear_topk","linear_dynamic_grouped_conv_add",
+       "context_kv_materialize","sliding_window_attention","attn_input_proj","linear_swiglu_q8_a16")
 
 
 def save(path, value):
@@ -87,7 +92,7 @@ def archived_args(key, folder):
 
 
 @contextmanager
-def server(binary, args, folder, profile=False):
+def server(binary, args, folder, profile=False, trace_graph_nodes=False):
     session = f"VoltaPrefill{os.getpid()}x{time.monotonic_ns()}"
     argv = [str(binary),*args]
     save(folder/"argv.json",argv)
@@ -98,6 +103,8 @@ def server(binary, args, folder, profile=False):
         save(folder/"environment.json",{"NINFER_PREFILL_ALIGN":"0"})
     profile_args = ["nsys","launch","--session-new="+session,"--trace=cuda",
                     "--cuda-event-trace=false","--wait=all"] if profile else []
+    if profile and trace_graph_nodes:
+        profile_args.append("--cuda-graph-trace=node")
     marker = folder/"nsys-session.json"
     if profile: save(marker,session)
     with (folder/"console.log").open("w") as log:
@@ -251,10 +258,27 @@ def quality(model,arm,binary,root):
     args=[str(binary),str(WEIGHTS[model]),"--text",str(corpus),"--context","8192","--disjoint",
           "--kv-dtype","int8" if model=="27b" else "fp8","--output",str(folder/"report")]
     if model=="35b": args+=["--ngram-table",str(TABLE),"--ngram-residency","ram","--kv-resident","all"]
+    shutil.copyfile(HERE/"pg500.json", folder/"profile.json")
     save(folder/"argv.json",args)
     with (folder/"console.log").open("w") as log:
         sp.run(args,stdout=log,stderr=sp.STDOUT,check=True,
-               env={**os.environ,"QUALIFICATION_LOGITS":str(folder/"logits.bin")})
+               env={**os.environ, "NINFER_DEVICE_PROFILES": str(folder/"profile.json"),
+                    "NINFER_PREFILL_ALIGN":"0", "QUALIFICATION_TARGETS":str(folder/"targets.bin"),
+                    "QUALIFICATION_LOGITS":str(folder/"logits.bin")})
+    log = (folder/"console.log").read_text()
+    widths = [int(n) for n in re.findall(r"^QUAL_FORWARD (\d+)$", log, re.M)]
+    tiles = [int(n) for n in re.findall(r"^QUAL_HEAD (\d+)$", log, re.M)]
+    if widths != [CHUNK]*3 + [CHUNK-1] or sum(tiles) != 8191 or (model == "35b" and max(tiles)>512):
+        raise ValueError(f"Unexpected scoring geometry: {widths=} {tiles=}")
+    targets = (folder/"targets.bin").read_bytes()
+    if len(targets) != 8191 * 4:
+        raise ValueError("Incomplete target token capture")
+    report_path, = folder.rglob("report.json")
+    report = json.loads(report_path.read_text())
+    report["execution"].update(forward_widths=widths, score_tile_widths=tiles,
+                               score_tile_tokens=max(tiles), targets_sha256=hashlib.sha256(targets).hexdigest(),
+                               profile_sha256=hashlib.sha256((folder/"profile.json").read_bytes()).hexdigest())
+    save(report_path, report)
 
 
 def smoke(key,binary,root):
@@ -269,22 +293,40 @@ def smoke(key,binary,root):
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--mode",choices=["speed","profile","quality","cache","smoke","tests"],required=True)
+    p.add_argument("--mode",choices=["speed","profile","quality","cache","smoke","tests","memcheck"],required=True)
     p.add_argument("--stock",type=Path,required=True,help="stock build directory")
     p.add_argument("--patched",type=Path,required=True,help="verified patched build directory")
     p.add_argument("--models",nargs="+",choices=["27b","35b"],default=["27b","35b"])
     p.add_argument("--rounds",default=3,type=int)
-    p.add_argument("--ops",nargs="+",choices=OPS,default=OPS)
+    p.add_argument("--ops",nargs="+",choices=OPS)
     p.add_argument("--arms",nargs="+",choices=["stock","patched","volta"],
                    default=["stock","patched","volta"],help="arms to run for profiling, scoring or speed")
     args=p.parse_args()
     root=Path(os.environ["EVIDENCE"]).resolve()/args.mode
     root.mkdir(exist_ok=True)
     bins={"stock":args.stock.resolve(),"patched":args.patched.resolve()}
+    if args.mode == "memcheck":
+        binary = bins["patched"]/"qualification/ninfer_sparse_attention_test"
+        with (root/"memcheck.log").open("w") as log:
+            sp.run(["compute-sanitizer", "--tool", "memcheck", "--error-exitcode", "1", binary],
+                   env={**os.environ, "NINFER_TEST_VOLTA_ALIGNMENT":"1"},
+                   stdout=log, stderr=sp.STDOUT, check=True)
+        return
     if args.mode=="tests":
         failed = []
-        for name in args.ops:
-            exe=bins["patched"]/"qualification"/f"ninfer_{name}_test"
+        test_dir = bins["patched"]/"qualification"
+        manifest = test_dir/"operation-tests.json"
+        if args.ops:
+            names = [f"ninfer_{op}_test" for op in args.ops]
+        elif manifest.is_file():
+            names = json.loads(manifest.read_text())
+        else:
+            names = [f"ninfer_{op}_test" for op in OPS
+                     if op in BASE_OPS or (test_dir/f"ninfer_{op}_test").is_file()]
+        if not names or not set(names) <= {f"ninfer_{op}_test" for op in OPS}:
+            raise ValueError(f"Unexpected operation test list in {manifest}")
+        for name in names:
+            exe=test_dir/name
             extra=["--int8-prompt-only"] if "softmax_attention" in exe.name else []
             with (root/(exe.name+".log")).open("w") as log:
                 status = sp.run([str(exe),*extra],stdout=log,stderr=sp.STDOUT).returncode

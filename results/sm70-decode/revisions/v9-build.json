@@ -1,0 +1,65 @@
+{
+  "upstream": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
+  "upstream_release": "2026-12-09.1",
+  "donor": "ccad49ba1236aeff0fc82e5d806bde1aa9250775",
+  "cutlass": "NVIDIA CUTLASS v4.4.2 (da5e086dab31d63815acafdac9a9c5893b1c69e2)",
+  "cuda": [
+    "Cuda compilation tools, release 12.9, V12.9.41",
+    "Build cuda_12.9.r12.9/compiler.35813241_0"
+  ],
+  "gcc": "13.4.0",
+  "hardware": "Tesla PG500-216, GPU-9d3c75e2-c90c-dae9-23d1-3cdf830650e9, 580.196.07, 32768 MiB, 150.00 W",
+  "source_commit": "7bf00a6a5640725b77f22ee15f344e87d34461e1",
+  "applied_commit": "22ce43c238394fe752567dd90b894c6e4b2114fe",
+  "identical_tree": "5c49b2fcfafa13c95c9d7982dc9255bd79f4de10",
+  "verification_parent": "b38f001951f94dfc252dd65b0d1f9b55705c2f54",
+  "verification_tree": "5c49b2fcfafa13c95c9d7982dc9255bd79f4de10",
+  "verification_source": ".work/decode-v9-clean",
+  "verification_build_directory": ".work/decode-v9-final",
+  "verified_server": ".work/decode-v9-final/apps/ninfer-serve",
+  "patch_sha256": "68a79086d222c0d48d944704899a2d0bfaae141dab71de9145a6cf58734e6ddd",
+  "native_images": {
+    ".work/stock-v5/apps/ninfer-serve": {
+      "cubin_architectures": [
+        "sm_70"
+      ],
+      "ptx": false
+    },
+    ".work/stock-v5/qualification/score": {
+      "cubin_architectures": [
+        "sm_70"
+      ],
+      "ptx": false
+    },
+    ".work/decode-v9-final/apps/ninfer-serve": {
+      "cubin_architectures": [
+        "sm_70"
+      ],
+      "ptx": false
+    },
+    ".work/decode-v9-final/qualification/score": {
+      "cubin_architectures": [
+        "sm_70"
+      ],
+      "ptx": false
+    }
+  },
+  "baseline_server": ".work/stock-v5/apps/ninfer-serve",
+  "compiler_cache": "The clean git-am checkout was built in a separately mounted build directory. Ninja reused unchanged objects and ccache entries from the SM70 build of the same source. File contents were checked before reusing dependency timestamps. All binaries were linked in that directory.",
+  "qualification_executables": [
+    "ninfer_gated_delta_net_two_stage_test",
+    "ninfer_sparse_attention_test",
+    "ninfer_softmax_attention_test",
+    "ninfer_linear_nvfp4_a16_test",
+    "ninfer_gdn_input_proj_test",
+    "ninfer_gdn_input_proj_conv_snapshot_test",
+    "ninfer_hyper_connection_test",
+    "ninfer_linear_volta_nvfp4_qpn_test",
+    "ninfer_linear_swiglu_nvfp4_test",
+    "ninfer_linear_q4_a16_test",
+    "ninfer_linear_q8_a16_test",
+    "ninfer_linear_bf16_a16_test",
+    "ninfer_linear_volta_fp8_qpn_test",
+    "ninfer_linear_fp8_a16_test"
+  ]
+}

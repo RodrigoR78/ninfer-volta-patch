@@ -1,0 +1,811 @@
+diff --git a/src/models/qwen3_5/execution/attention.cpp b/src/models/qwen3_5/execution/attention.cpp
+index 97127ee05485a53ef6b904ca4a4178bb33f1d054..d734d6321605c6c565d9768214543466cd5eeb50 100644
+--- a/src/models/qwen3_5/execution/attention.cpp
++++ b/src/models/qwen3_5/execution/attention.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "models/qwen3_5/execution/attention.h"
+ #include "models/qwen3_5/execution/rotation.h"
+ 
+@@ -60,8 +61,8 @@ std::size_t attention_projection_workspace_bytes(const AttentionParameters& para
+     }
+     if (const auto* single = std::get_if<LinearParameters>(&parameters.projection)) {
+         const auto& weight = single->weight;
+-        auto bytes = ops::attn_input_proj_workspace_capacity_bytes(
+-            weight.qtype, weight.n, weight.k, single->policy, first, last);
++        auto bytes         = ops::detail::sm70::preferred_workspace(
++            ops::attn_input_proj_workspace_capacity_bytes, weight, single->policy, first, last);
+         if (weight.layout == QuantLayout::VoltaFp8Qpn && ops::detail::sm70::takes(last)) {
+             bytes = std::max(bytes, ops::detail::sm70::scaled_workspace_bytes(weight.n, weight.k, last));
+         }
+diff --git a/src/models/qwen3_5/execution/ffn.cpp b/src/models/qwen3_5/execution/ffn.cpp
+index 28e4af5aefe1ace12badfb1a6ceac901c8491a7c..f0eb7e654917d18c30addc063c7052e3e7fc6673 100644
+--- a/src/models/qwen3_5/execution/ffn.cpp
++++ b/src/models/qwen3_5/execution/ffn.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "models/qwen3_5/execution/ffn.h"
+ #include "models/qwen3_5/execution/expert_runtime.h"
+ #include "ops/sparse_moe/streamed.h"
+@@ -55,17 +56,17 @@ std::size_t rotated_dense_workspace_bytes(const DenseParameters& p, std::int32_t
+     (void)layout.alloc(DType::BF16, {gu.n, last});
+     {
+         auto scope = layout.scope();
+-        (void)layout.alloc_bytes(
+-            rotated_workspace_bytes(p.gate_up.hadamard_signs, gu.k, last,
+-                                    ops::linear_workspace_capacity_bytes(
+-                                        gu.qtype, gu.n, gu.k, p.gate_up.policy, first, last)));
++        (void)layout.alloc_bytes(rotated_workspace_bytes(
++            p.gate_up.hadamard_signs, gu.k, last,
++            ops::detail::sm70::preferred_workspace(ops::linear_workspace_capacity_bytes, gu,
++                                                   p.gate_up.policy, first, last)));
+     }
+     (void)layout.alloc(DType::BF16, {gu.n / 2, last});
+     (void)layout.alloc_bytes(vector_input_bytes(
+         down.k, first, last, [&](std::int32_t t) { return down_vector_input(p, t); }));
+-    (void)layout.alloc_bytes(ops::linear_add_workspace_capacity_bytes(
+-        down.qtype, down.n, down.k, residual_projection_policy(p.down, wide_verification), first,
+-        last));
++    (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++        ops::linear_add_workspace_capacity_bytes, down,
++        residual_projection_policy(p.down, wide_verification), first, last));
+     return layout.peak_bytes(1);
+ }
+ 
+@@ -157,18 +158,20 @@ std::size_t ffn_workspace_bytes(const FfnParameters& parameters, std::int32_t fi
+                 p.gate_up.hadamard_signs, gu.k, last,
+                 p.up ? ops::linear_swiglu_pair_workspace_capacity_bytes(
+                            gu.qtype, p.up->weight.qtype, gu.n, gu.k, p.gate_up.policy, first, last)
+-                     : ops::linear_swiglu_workspace_capacity_bytes(gu.qtype, gu.n, gu.k,
+-                                                                   p.gate_up.policy, first, last)));
++                     : ops::detail::sm70::preferred_workspace(
++                           ops::linear_swiglu_workspace_capacity_bytes, gu, p.gate_up.policy, first,
++                           last)));
+         }
+         {
+             auto scope = layout.scope();
+             const auto policy = residual_projection_policy(p.down, wide_verification);
+             (void)layout.alloc_bytes(rotated_workspace_bytes(
+                 p.down.hadamard_signs, down.k, last,
+-                partial ? ops::linear_workspace_capacity_bytes(down.qtype, down.n, down.k, policy,
+-                                                               first, last)
+-                        : ops::linear_add_workspace_capacity_bytes(down.qtype, down.n, down.k,
+-                                                                   p.down.policy, first, last)));
++                partial ? ops::detail::sm70::preferred_workspace(
++                              ops::linear_workspace_capacity_bytes, down, policy, first, last)
++                        : ops::detail::sm70::preferred_workspace(
++                              ops::linear_add_workspace_capacity_bytes, down, p.down.policy, first,
++                              last)));
+         }
+         return input_q8 + layout.peak_bytes(1);
+     }
+@@ -177,32 +180,32 @@ std::size_t ffn_workspace_bytes(const FfnParameters& parameters, std::int32_t fi
+         (void)layout.alloc(DType::BF16, {gu.n, last});
+         {
+             auto scope = layout.scope();
+-            (void)layout.alloc_bytes(ops::linear_workspace_capacity_bytes(
+-                gu.qtype, gu.n, gu.k, p.gate_up.policy, first, last));
++            (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++                ops::linear_workspace_capacity_bytes, gu, p.gate_up.policy, first, last));
+         }
+         (void)layout.alloc(DType::BF16, {gu.n / 2, last});
+         if (mtp) {
+             (void)layout.alloc(DType::BF16, {down.n, last});
+-            (void)layout.alloc_bytes(ops::linear_workspace_capacity_bytes(
+-                down.qtype, down.n, down.k, p.down.policy, first, last));
++            (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++                ops::linear_workspace_capacity_bytes, down, p.down.policy, first, last));
+         } else {
+             auto scope = layout.scope();
+-            (void)layout.alloc_bytes(ops::linear_add_workspace_capacity_bytes(
+-                down.qtype, down.n, down.k, p.down.policy, first, last));
++            (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++                ops::linear_add_workspace_capacity_bytes, down, p.down.policy, first, last));
+         }
+     } else {
+         (void)layout.alloc(DType::BF16, {gu.n / 2, last});
+         {
+             auto scope = layout.scope();
+-            (void)layout.alloc_bytes(ops::linear_swiglu_workspace_capacity_bytes(
+-                gu.qtype, gu.n, gu.k, verify ? p.verify_gate_up_policy : p.gate_up.policy, first,
+-                last));
++            (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++                ops::linear_swiglu_workspace_capacity_bytes, gu,
++                verify ? p.verify_gate_up_policy : p.gate_up.policy, first, last));
+         }
+         {
+             auto scope = layout.scope();
+-            (void)layout.alloc_bytes(ops::linear_add_workspace_capacity_bytes(
+-                down.qtype, down.n, down.k, residual_projection_policy(p.down, wide_verification),
+-                first, last));
++            (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++                ops::linear_add_workspace_capacity_bytes, down,
++                residual_projection_policy(p.down, wide_verification), first, last));
+         }
+     }
+     return layout.peak_bytes(1);
+diff --git a/src/models/qwen3_5/execution/mtp.cpp b/src/models/qwen3_5/execution/mtp.cpp
+index 1b0d69ea5b6af20b10e569f5f51b242687955d8d..93a1acc501b73d25d56f20fa139784ff35c90d38 100644
+--- a/src/models/qwen3_5/execution/mtp.cpp
++++ b/src/models/qwen3_5/execution/mtp.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "models/qwen3_5/execution/mtp.h"
+ 
+ #include "core/layout.h"
+@@ -20,7 +21,8 @@ bool unpacked(const MtpProjectionParameters& parameters) {
+ 
+ std::size_t linear_bytes(const LinearParameters& p, std::int32_t first, std::int32_t last) {
+     const auto& w = p.weight;
+-    return ops::linear_workspace_capacity_bytes(w.qtype, w.n, w.k, p.policy, first, last);
++    return ops::detail::sm70::preferred_workspace(ops::linear_workspace_capacity_bytes, w, p.policy,
++                                                  first, last);
+ }
+ 
+ std::size_t row_bytes(const MtpProjectionParameters& parameters, std::size_t index,
+@@ -63,13 +65,13 @@ std::size_t mtp_projection_workspace_bytes(const MtpProjectionParameters& parame
+     const auto& p = parameters.packed;
+     const auto& w = p.weight;
+     if (!parameters.rows) {
+-        return ops::attn_input_proj_workspace_capacity_bytes(w.qtype, w.n, w.k, p.policy, first,
+-                                                             last);
++        return ops::detail::sm70::preferred_workspace(ops::attn_input_proj_workspace_capacity_bytes,
++                                                      w, p.policy, first, last);
+     }
+     WorkspaceLayoutBuilder layout;
+     (void)layout.alloc(DType::BF16, {w.n, last});
+-    (void)layout.alloc_bytes(
+-        ops::linear_workspace_capacity_bytes(w.qtype, w.n, w.k, p.policy, first, last));
++    (void)layout.alloc_bytes(ops::detail::sm70::preferred_workspace(
++        ops::linear_workspace_capacity_bytes, w, p.policy, first, last));
+     return layout.peak_bytes(1);
+ }
+ 
+@@ -94,7 +96,8 @@ std::size_t mtp_query_gate_workspace_bytes(const MtpProjectionParameters& parame
+         const auto bytes = [&](std::size_t index) {
+             const auto& p = (*parameters.rows)[index];
+             const auto& w = p.weight;
+-            return ops::linear_workspace_capacity_bytes(w.qtype, w.n, w.k, p.policy, first, last);
++            return ops::detail::sm70::preferred_workspace(ops::linear_workspace_capacity_bytes, w,
++                                                          p.policy, first, last);
+         };
+         return std::max(bytes(0), bytes(2));
+     }
+diff --git a/src/models/qwen3_5/program/planning/startup.cpp b/src/models/qwen3_5/program/planning/startup.cpp
+index 427f6ce07c41ae2b045682961c883efe03ba00d5..1b6af5bdca6b359b450c48f7058b6c4e5b1763b9 100644
+--- a/src/models/qwen3_5/program/planning/startup.cpp
++++ b/src/models/qwen3_5/program/planning/startup.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "models/qwen3_5/execution/attention.h"
+ #include "models/qwen3_5/execution/dspine_head.h"
+ #include "models/qwen3_5/execution/rotation.h"
+@@ -560,10 +561,10 @@ WorkspacePlan build_workspace_plan(const SequencePlanImpl& plan) {
+     };
+     const auto linear_scratch = [&](WorkspaceLayoutBuilder& layout,
+                                     const execution::LinearParameters& p, int first, int last) {
+-        scratch(layout, execution::rotated_workspace_bytes(
+-                            p.hadamard_signs, p.weight.k, last,
+-                            ops::linear_workspace_capacity_bytes(
+-                                p.weight.qtype, p.weight.n, p.weight.k, p.policy, first, last)));
++        scratch(layout, execution::rotated_workspace_bytes(p.hadamard_signs, p.weight.k, last,
++                                                           ops::detail::sm70::preferred_workspace(
++                                                               ops::linear_workspace_capacity_bytes,
++                                                               p.weight, p.policy, first, last)));
+     };
+     // A divided head (tensor parallelism): every rank but 0 holds the hidden it receives and its
+     // rows, rank 0 one buffer of the widest rank's rows, each with its share's scratch. Every rank's
+@@ -588,8 +589,8 @@ WorkspacePlan build_workspace_plan(const SequencePlanImpl& plan) {
+         const auto bytes = [&](bool wide) {
+             return execution::rotated_workspace_bytes(
+                 p.hadamard_signs, p.weight.k, last,
+-                ops::linear_add_workspace_capacity_bytes(
+-                    p.weight.qtype, p.weight.n, p.weight.k,
++                ops::detail::sm70::preferred_workspace(
++                    ops::linear_add_workspace_capacity_bytes, p.weight,
+                     execution::residual_projection_policy(p, wide), first, last));
+         };
+         scratch(layout, wide_verification ? std::max(bytes(true), bytes(false)) : bytes(false));
+diff --git a/src/ops/linear/sm70/sm70_bf16_f16.cuh b/src/ops/linear/sm70/sm70_bf16_f16.cuh
+index c239d911ef768873f3c6163d2757307fc781c596..455caa7d58cc8faf815198185c94168112a54e66 100644
+--- a/src/ops/linear/sm70/sm70_bf16_f16.cuh
++++ b/src/ops/linear/sm70/sm70_bf16_f16.cuh
+@@ -27,6 +27,17 @@ __device__ __forceinline__ bool bf16x2_beyond_f16(unsigned word) {
+     return (((word & 0x7f807f80u) + 0x38803880u) & 0x80008000u) != 0u;
+ }
+ 
++// Detect either value changed by the actual FP16 conversion, including tiny BF16 inputs.
++__device__ __forceinline__ bool rounded_bf16_pair(unsigned bf16, unsigned fp16) {
++    const float2 h = __half22float2(*reinterpret_cast<const __half2*>(&fp16));
++    return __uint_as_float(bf16 << 16) != h.x || __uint_as_float(bf16 & 0xffff0000u) != h.y;
++}
++
++__device__ __forceinline__ float fp16_residual(float x) {
++    const float clamped = fminf(fmaxf(x, -65504.0f), 65504.0f);
++    return x - __half2float(__float2half_rn(clamped));
++}
++
+ // What bf16x2_to_f16x2's saturation takes from one BF16 value: zero unless it is beyond FP16.
+ __device__ __forceinline__ float saturated_excess(float x) {
+     return x - fminf(fmaxf(x, -65504.0f), 65504.0f);
+diff --git a/src/ops/linear/sm70/sm70_gemm.cuh b/src/ops/linear/sm70/sm70_gemm.cuh
+index 83216435e6623766e3ae358361b6f78dd160b8f3..bec05ea15c939ecc5a4d178be77533dce9d17abb 100644
+--- a/src/ops/linear/sm70/sm70_gemm.cuh
++++ b/src/ops/linear/sm70/sm70_gemm.cuh
+@@ -12,9 +12,32 @@
+ 
+ namespace ninfer::ops::detail::sm70 {
+ 
++// The two packed NVFP4 geometries have K divisible by 256. Each mask bit
++// covers one contiguous K/32 range of the original BF16 activation column.
++__device__ __forceinline__ float qpn_residual(const __half* w, const __nv_bfloat16* x,
++                                              int k, unsigned mask) {
++    float sum = 0.0f;
++    const int range = k / 32;
++    while (mask) {
++        const int bucket = __ffs(mask) - 1;
++        mask &= mask - 1;
++        for (int i = bucket * range; i < (bucket + 1) * range; i += 2) {
++            const unsigned pair = *reinterpret_cast<const unsigned*>(x + i);
++            const float lo = fp16_residual(__uint_as_float(pair << 16));
++            const float hi = fp16_residual(__uint_as_float(pair & 0xffff0000u));
++            if (lo != 0.0f || hi != 0.0f) {
++                const float2 a = __half22float2(*reinterpret_cast<const __half2*>(w + i));
++                sum = fmaf(a.x, lo, sum);
++                sum = fmaf(a.y, hi, sum);
++            }
++        }
++    }
++    return sum;
++}
++
+ // The FP32 product of slab row r (FP16 weights [rows][k]) with column t, with what the FP16 plane's
+ // saturation took from that column added back.
+-template <bool Scaled = false>
++template <bool Scaled = false, bool Packed = false>
+ __device__ __forceinline__ float saturated_product(const float* __restrict__ plane,
+                                                    const __half* __restrict__ weights,
+                                                    const Saturation& saturation, std::int32_t rows,
+@@ -37,6 +60,13 @@ __device__ __forceinline__ float saturated_product(const float* __restrict__ pla
+         }
+         return dot;
+     }
++    if constexpr (Packed) {
++        if (const unsigned mask = saturation.columns[t]) {
++            value += qpn_residual(weights + std::size_t(r) * saturation.k,
++                                  saturation.x + std::size_t(t) * saturation.k, saturation.k, mask);
++        }
++        return value;
++    }
+     if (saturation.columns[t] != 0u) {
+         value += saturated_part(weights + static_cast<std::size_t>(r) * saturation.k,
+                                 saturation.x + static_cast<std::size_t>(t) * saturation.k,
+@@ -46,7 +76,7 @@ __device__ __forceinline__ float saturated_product(const float* __restrict__ pla
+ }
+ 
+ // epilogue(row0 + r, t, product) for every row r of the slab and token t.
+-template <bool Scaled, class Epilogue>
++template <bool Scaled, bool Packed, class Epilogue>
+ __global__ void epilogue_kernel(const float* __restrict__ plane, const __half* __restrict__ weights,
+                                 Saturation saturation, std::int32_t rows, std::int32_t tokens,
+                                 std::int32_t row0, Epilogue epilogue) {
+@@ -54,7 +84,7 @@ __global__ void epilogue_kernel(const float* __restrict__ plane, const __half* _
+     if (r >= rows) { return; }
+     for (std::int32_t t = static_cast<std::int32_t>(blockIdx.y); t < tokens;
+          t += static_cast<std::int32_t>(gridDim.y)) {
+-        epilogue(row0 + r, t, saturated_product<Scaled>(plane, weights, saturation, rows, r, t));
++        epilogue(row0 + r, t, saturated_product<Scaled, Packed>(plane, weights, saturation, rows, r, t));
+     }
+ }
+ 
+@@ -62,7 +92,7 @@ __global__ void epilogue_kernel(const float* __restrict__ plane, const __half* _
+ // k), converted from saturation.x with their column flags: dequantize(row0, count, dst) writes rows
+ // [row0, row0 + count) as FP16 [count][k] into dst, and epilogue(row, token, value) consumes each
+ // FP32 result. `scratch` holds slab_bytes(rows, k, tokens).
+-template <bool Scaled = false, class Dequantize, class Epilogue>
++template <bool Scaled = false, bool Packed = false, class Dequantize, class Epilogue>
+ void product(const __half* x16, const Saturation& saturation, std::int32_t tokens,
+              std::int32_t rows, std::int32_t k, Dequantize&& dequantize, const Epilogue& epilogue,
+              void* scratch, cudaStream_t stream) {
+@@ -79,7 +109,7 @@ void product(const __half* x16, const Saturation& saturation, std::int32_t token
+         gemm(weights, count, k, x16, tokens, plane, count, stream);
+         const dim3 grid(static_cast<unsigned>((count + kThreads - 1) / kThreads),
+                         static_cast<unsigned>(std::min<std::int32_t>(tokens, 65535)));
+-        epilogue_kernel<Scaled, Epilogue><<<grid, kThreads, 0, stream>>>(plane, weights, saturation, count,
++        epilogue_kernel<Scaled, Packed, Epilogue><<<grid, kThreads, 0, stream>>>(plane, weights, saturation, count,
+                                                                   tokens, row0, epilogue);
+         CUDA_CHECK(cudaGetLastError());
+     }
+diff --git a/src/ops/linear/sm70/sm70_preferred_workspace.h b/src/ops/linear/sm70/sm70_preferred_workspace.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..5d4e4719492b2dd3a99a2c393e19fef9c6ffa71d
+--- /dev/null
++++ b/src/ops/linear/sm70/sm70_preferred_workspace.h
+@@ -0,0 +1,25 @@
++#pragma once
++
++#include "ninfer/ops/linear_policy.h"
++#include "ops/linear/sm70/sm70_small.h"
++
++#include <algorithm>
++
++namespace ninfer::ops::detail::sm70 {
++
++// The public QType query covers the minimum for every resident layout. An owner that knows
++// this particular weight is packed can also reserve the optional prepared activation plane.
++using WorkspaceQuery = std::size_t (*)(QType, std::int32_t, std::int32_t, LinearPolicy,
++                                       std::int32_t, std::int32_t);
++
++inline std::size_t preferred_workspace(WorkspaceQuery query, const Weight& w, LinearPolicy policy,
++                                       std::int32_t first, std::int32_t last) {
++    const auto minimum = query(w.qtype, w.n, w.k, policy, first, last);
++    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) && first <= kSmallDirectTokens &&
++        policy != LinearPolicy::AllowNvfp4Int8 && small_takes(first)) {
++        return std::max(minimum, qpn_workspace_bytes(w.k));
++    }
++    return minimum;
++}
++
++} // namespace ninfer::ops::detail::sm70
+diff --git a/src/ops/linear/sm70/sm70_project.cu b/src/ops/linear/sm70/sm70_project.cu
+index e30e2645fe175c9383b620031473ece66b247941..afd5e352fc99d7fea0e8e917a7c222a53281a714 100644
+--- a/src/ops/linear/sm70/sm70_project.cu
++++ b/src/ops/linear/sm70/sm70_project.cu
+@@ -17,7 +17,33 @@
+ namespace ninfer::ops::detail::sm70 {
+ namespace {
+ 
++// One warp per K/32 range, one block per column. The existing four bytes of wide
++// column flags identify only the ranges whose FP16 operands need correction.
++__global__ void prepare_wide_qpn_kernel(const uint4* src, uint4* dst, int k, unsigned* masks) {
++    __shared__ unsigned changed[32];
++    const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
++    const int groups = k / (32 * 8);
++    const std::size_t start = std::size_t(blockIdx.x) * (k / 8) + warp * groups;
++    bool inexact = false;
++    for (int i = lane; i < groups; i += 32) {
++        const uint4 x = src[start + i];
++        const uint4 h = make_uint4(bf16x2_to_f16x2(x.x), bf16x2_to_f16x2(x.y),
++                                   bf16x2_to_f16x2(x.z), bf16x2_to_f16x2(x.w));
++        dst[start + i] = h;
++        inexact |= rounded_bf16_pair(x.x, h.x) || rounded_bf16_pair(x.y, h.y) ||
++                   rounded_bf16_pair(x.z, h.z) || rounded_bf16_pair(x.w, h.w);
++    }
++    const bool any = __any_sync(0xffffffffu, inexact);
++    if (lane == 0) { changed[warp] = any; }
++    __syncthreads();
++    if (warp == 0) {
++        const unsigned mask = __ballot_sync(0xffffffffu, changed[lane]);
++        if (lane == 0) { masks[blockIdx.x] = mask; }
++    }
++}
++
+ // plane [t][2 * count]: gate rows then up rows of one slab (weights likewise).
++template <bool Packed>
+ __global__ void swiglu_epilogue_kernel(const float* __restrict__ plane,
+                                        const __half* __restrict__ weights, Saturation saturation,
+                                        std::int32_t count, std::int32_t tokens, std::int32_t row0,
+@@ -30,8 +56,8 @@ __global__ void swiglu_epilogue_kernel(const float* __restrict__ plane,
+     const float up_scale   = up_factor(up_first + row0 + r);
+     for (std::int32_t t = static_cast<std::int32_t>(blockIdx.y); t < tokens;
+          t += static_cast<std::int32_t>(gridDim.y)) {
+-        const float gate = saturated_product(plane, weights, saturation, 2 * count, r, t);
+-        const float up   = saturated_product(plane, weights, saturation, 2 * count, count + r, t);
++        const float gate = saturated_product<false, Packed>(plane, weights, saturation, 2 * count, r, t);
++        const float up   = saturated_product<false, Packed>(plane, weights, saturation, 2 * count, count + r, t);
+         out[static_cast<std::size_t>(t) * rows + row0 + r] =
+             __float2bfloat16_rn(silu(gate * gate_scale) * (up * up_scale));
+     }
+@@ -40,8 +66,13 @@ __global__ void swiglu_epilogue_kernel(const float* __restrict__ plane,
+ std::int32_t pass_columns(std::int32_t tokens) { return std::min(tokens, kWideColumns); }
+ 
+ void convert_pass(const __nv_bfloat16* bf16, int k, int count, __half* plane, RowCorrections corrections,
+-                  cudaStream_t stream) {
+-    if (corrections.rows) {
++                  cudaStream_t stream, bool packed) {
++    if (packed) {
++        auto* masks = const_cast<unsigned*>(beyond_columns(plane, k, count));
++        prepare_wide_qpn_kernel<<<count, 1024, 0, stream>>>(reinterpret_cast<const uint4*>(bf16),
++            reinterpret_cast<uint4*>(plane), k, masks);
++        CUDA_CHECK(cudaGetLastError());
++    } else if (corrections.rows) {
+         prepare_scaled_rows(bf16, plane, k, count, corrections, stream);
+     } else {
+         convert_activation(bf16, k, count, plane, stream);
+@@ -51,7 +82,7 @@ void convert_pass(const __nv_bfloat16* bf16, int k, int count, __half* plane, Ro
+ // body(x16, saturation, first, count) for each pass over the call's columns: one over the FP16
+ // plane prepare() converted, or one per kWideColumns columns converted here.
+ template <class Body>
+-void by_pass(const Activation& x, cudaStream_t stream, Body&& body) {
++void by_pass(const Activation& x, bool packed, cudaStream_t stream, Body&& body) {
+     if (x.data != nullptr) {
+         body(x.data, Saturation{x.bf16, beyond_columns(x.data, x.k, x.tokens), x.k, x.corrections, x.tokens}, 0, x.tokens);
+         return;
+@@ -59,7 +90,7 @@ void by_pass(const Activation& x, cudaStream_t stream, Body&& body) {
+     for (std::int32_t first = 0; first < x.tokens; first += kWideColumns) {
+         const std::int32_t count = std::min(kWideColumns, x.tokens - first);
+         const __nv_bfloat16* bf16 = x.bf16 + static_cast<std::size_t>(first) * x.k;
+-        convert_pass(bf16, x.k, count, x.pass, x.corrections, stream);
++        convert_pass(bf16, x.k, count, x.pass, x.corrections, stream, packed);
+         body(x.pass, Saturation{bf16, beyond_columns(x.pass, x.k, count), x.k, x.corrections, count}, first, count);
+     }
+ }
+@@ -80,8 +111,8 @@ std::size_t scaled_workspace_bytes(int max_rows, int k, int tokens) {
+     return layout.peak_bytes(1);
+ }
+ 
+-Activation prepare(const Tensor& x, std::int32_t max_rows, WorkspaceArena& workspace,
+-                   cudaStream_t stream, bool scaled) {
++static Activation prepare_wide_impl(const Tensor& x, std::int32_t max_rows, WorkspaceArena& workspace,
++                                    cudaStream_t stream, bool scaled, bool packed) {
+     if (x.dtype != DType::BF16 || x.data == nullptr || !x.is_contiguous() || x.ne[2] != 1 ||
+         x.ne[3] != 1 || max_rows <= 0) {
+         throw std::invalid_argument("sm70 projection: x must be a contiguous BF16 [K, T]");
+@@ -90,6 +121,7 @@ Activation prepare(const Tensor& x, std::int32_t max_rows, WorkspaceArena& works
+     out.k                     = x.ne[0];
+     out.tokens                = x.ne[1];
+     out.max_rows              = max_rows;
++    out.packed_qpn            = packed;
+     const std::int32_t columns = pass_columns(out.tokens);
+     auto* f16 = static_cast<__half*>(workspace.alloc_bytes(activation_bytes(out.k, columns)).data);
+     out.scratch = workspace.alloc_bytes(slab_bytes(max_rows, out.k, columns)).data;
+@@ -98,7 +130,7 @@ Activation prepare(const Tensor& x, std::int32_t max_rows, WorkspaceArena& works
+     out.bf16 = bf16;
+     if (scaled) out.corrections = scaled_row_storage(workspace, columns, out.k);
+     if (columns == out.tokens) {
+-        convert_pass(bf16, out.k, out.tokens, f16, out.corrections, stream);
++        convert_pass(bf16, out.k, out.tokens, f16, out.corrections, stream, packed);
+         out.data = f16;
+     } else {
+         out.pass = f16;
+@@ -106,6 +138,16 @@ Activation prepare(const Tensor& x, std::int32_t max_rows, WorkspaceArena& works
+     return out;
+ }
+ 
++Activation prepare(const Tensor& x, std::int32_t max_rows, WorkspaceArena& workspace,
++                   cudaStream_t stream, bool scaled) {
++    return prepare_wide_impl(x, max_rows, workspace, stream, scaled, false);
++}
++
++Activation prepare_wide_qpn(const Tensor& x, std::int32_t max_rows, WorkspaceArena& workspace,
++                            cudaStream_t stream) {
++    return prepare_wide_impl(x, max_rows, workspace, stream, false, true);
++}
++
+ void project(const Activation& x, const Weight& w, std::span<const Destination> destinations,
+              cudaStream_t stream) {
+     if (w.k != x.k || w.n > x.max_rows || destinations.empty() ||
+@@ -115,7 +157,8 @@ void project(const Activation& x, const Weight& w, std::span<const Destination>
+     const auto dequantize = [&](std::int32_t row0, std::int32_t count, __half* dst) {
+         dequantize_rows(w, row0, count, dst, stream);
+     };
+-    by_pass(x, stream,
++    const bool packed = x.packed_qpn;
++    by_pass(x, packed, stream,
+             [&](const __half* x16, const Saturation& saturation, std::int32_t first,
+                 std::int32_t columns) {
+                 DestinationEpilogue epilogue;
+@@ -131,6 +174,9 @@ void project(const Activation& x, const Weight& w, std::span<const Destination>
+                 epilogue.factor = row_factor(w);
+                 if (x.corrections.rows) {
+                     product<true>(x16, saturation, columns, w.n, w.k, dequantize, epilogue, x.scratch, stream);
++                } else if (packed) {
++                    product<false, true>(x16, saturation, columns, w.n, w.k, dequantize, epilogue,
++                                         x.scratch, stream);
+                 } else {
+                     product(x16, saturation, columns, w.n, w.k, dequantize, epilogue, x.scratch, stream);
+                 }
+@@ -155,7 +201,8 @@ void swiglu(const Activation& x, const Weight& gate, const Weight* up, Tensor& o
+     const Weight& up_weight     = joined ? gate : *up;
+     const std::int32_t up_first = joined ? rows : 0;
+     constexpr int kThreads      = 256;
+-    by_pass(x, stream, [&](const __half* x16, const Saturation& saturation, std::int32_t first,
++    const bool packed = x.packed_qpn;
++    by_pass(x, packed, stream, [&](const __half* x16, const Saturation& saturation, std::int32_t first,
+                            std::int32_t columns) {
+         auto* destination =
+             static_cast<__nv_bfloat16*>(out.data) + static_cast<std::size_t>(first) * rows;
+@@ -167,9 +214,13 @@ void swiglu(const Activation& x, const Weight& gate, const Weight* up, Tensor& o
+             gemm(weights, 2 * count, x.k, x16, columns, plane, 2 * count, stream);
+             const dim3 grid(static_cast<unsigned>((count + kThreads - 1) / kThreads),
+                             static_cast<unsigned>(std::min<std::int32_t>(columns, 65535)));
+-            swiglu_epilogue_kernel<<<grid, kThreads, 0, stream>>>(
+-                plane, weights, saturation, count, columns, row0, rows, row_factor(gate), 0,
+-                row_factor(up_weight), up_first, destination);
++            auto launch = [&]<bool Packed>() {
++                swiglu_epilogue_kernel<Packed><<<grid, kThreads, 0, stream>>>(
++                    plane, weights, saturation, count, columns, row0, rows, row_factor(gate), 0,
++                    row_factor(up_weight), up_first, destination);
++            };
++            if (packed) { launch.template operator()<true>(); }
++            else { launch.template operator()<false>(); }
+             CUDA_CHECK(cudaGetLastError());
+         }
+     });
+@@ -191,11 +242,6 @@ std::size_t covered_bytes(QType format, std::int32_t max_rows, std::int32_t k,
+     if (small_takes(min_tokens)) {
+         bytes = small_workspace_bytes(k, std::min(max_tokens, cublas_min_tokens() - 1));
+     }
+-    if (!current_device_pascal() && min_tokens <= kSmallDirectTokens &&
+-        ((format == QType::NVFP4 && ((max_rows == 34816 && k == 5120) || (max_rows == 5120 && k == 17408))) ||
+-         (format == QType::FP8_E4M3FN_ROW_BF16 && qpn_dense_fp8_geometry(max_rows, k)))) {
+-        bytes = std::max(bytes, qpn_workspace_bytes(k));
+-    }
+     if (integer_format(format, k, min_tokens, policy)) {
+         bytes = std::max(bytes, integer_bytes(k, std::min(max_tokens, kIntegerMaxTokens)));
+     }
+diff --git a/src/ops/linear/sm70/sm70_project.h b/src/ops/linear/sm70/sm70_project.h
+index 5e7d67ae9e9fc721445ec08d4a74b6846a08eab0..129023ed98fd13c52de58a1312e64f7befbcc3c6 100644
+--- a/src/ops/linear/sm70/sm70_project.h
++++ b/src/ops/linear/sm70/sm70_project.h
+@@ -54,6 +54,7 @@ struct Activation {
+     std::int32_t k            = 0;
+     std::int32_t tokens       = 0;
+     std::int32_t max_rows     = 0;
++    bool packed_qpn           = false; // wide column flags identify FP16 residual ranges
+     void* scratch             = nullptr;
+     // The integer route's quantized form (sm70_integer.h), when the call takes it.
+     const std::int8_t* codes      = nullptr;
+@@ -70,6 +71,10 @@ struct Activation {
+ [[nodiscard]] Activation prepare(const Tensor& x, std::int32_t max_rows, WorkspaceArena& workspace,
+                                  cudaStream_t stream, bool scaled = false);
+ 
++// Packed NVFP4 wide activations preserve the BF16-to-FP16 residuals in the epilogue.
++[[nodiscard]] Activation prepare_wide_qpn(const Tensor& x, std::int32_t max_rows,
++                                          WorkspaceArena& workspace, cudaStream_t stream);
++
+ // Every row of `w` into the destination that takes it (at most kMaxDestinations).
+ void project(const Activation& x, const Weight& w, std::span<const Destination> destinations,
+              cudaStream_t stream);
+diff --git a/src/ops/linear/sm70/sm70_small.cu b/src/ops/linear/sm70/sm70_small.cu
+index 45426bd995153a2be4a354f12116f0741073a6a0..35560419f69e005d4cf56cd4bfdddcd223012d6c 100644
+--- a/src/ops/linear/sm70/sm70_small.cu
++++ b/src/ops/linear/sm70/sm70_small.cu
+@@ -163,6 +163,7 @@ void with_warps(std::int32_t tiles, std::int32_t k, Launch&& launch) {
+ // Eight values of a BF16 column per thread into the P8 order of sm70_small.cuh, saturated FP16,
+ // and per 64-value chunk (eight consecutive threads; K is a whole number of chunks) one flag byte:
+ // nonzero where the chunk holds a value beyond FP16.
++template <bool Packed>
+ __global__ void convert_activation_p8_kernel(const uint4* __restrict__ x, uint4* __restrict__ out,
+                                              std::uint8_t* __restrict__ beyond,
+                                              std::int64_t groups) {
+@@ -177,8 +178,13 @@ __global__ void convert_activation_p8_kernel(const uint4* __restrict__ x, uint4*
+         const unsigned f67 = bf16x2_to_f16x2(v.w);
+         out[i]    = make_uint4(__byte_perm(f01, f45, 0x5410u), __byte_perm(f01, f45, 0x7632u),
+                                __byte_perm(f23, f67, 0x5410u), __byte_perm(f23, f67, 0x7632u));
+-        saturated = bf16x2_beyond_f16(v.x) || bf16x2_beyond_f16(v.y) ||
+-                    bf16x2_beyond_f16(v.z) || bf16x2_beyond_f16(v.w);
++        if constexpr (Packed) {
++            saturated = rounded_bf16_pair(v.x, f01) || rounded_bf16_pair(v.y, f23) ||
++                        rounded_bf16_pair(v.z, f45) || rounded_bf16_pair(v.w, f67);
++        } else {
++            saturated = bf16x2_beyond_f16(v.x) || bf16x2_beyond_f16(v.y) ||
++                        bf16x2_beyond_f16(v.z) || bf16x2_beyond_f16(v.w);
++        }
+     }
+     const unsigned ballot = __ballot_sync(0xffffffffu, saturated);
+     const int lane        = static_cast<int>(threadIdx.x) & 31;
+@@ -235,7 +241,8 @@ Activation small_direct(const Tensor& x) {
+     return out;
+ }
+ 
+-Activation small_prepare(const Tensor& x, WorkspaceArena& workspace, cudaStream_t stream) {
++template <bool Packed>
++static Activation small_prepare_impl(const Tensor& x, WorkspaceArena& workspace, cudaStream_t stream) {
+     require_activation(x);
+     if (current_device_pascal() || x.ne[1] <= kSmallDirectTokens) { return small_direct(x); }
+     Activation out;
+@@ -247,7 +254,7 @@ Activation small_prepare(const Tensor& x, WorkspaceArena& workspace, cudaStream_
+     // K is a whole number of 64-value chunks (small_shape), so every eight values are one group.
+     const std::int64_t groups = static_cast<std::int64_t>(out.k) * out.tokens / 8;
+     constexpr int kThreads    = 256;
+-    convert_activation_p8_kernel<<<static_cast<unsigned>((groups + kThreads - 1) / kThreads),
++    convert_activation_p8_kernel<Packed><<<static_cast<unsigned>((groups + kThreads - 1) / kThreads),
+                                    kThreads, 0, stream>>>(static_cast<const uint4*>(x.data),
+                                                           reinterpret_cast<uint4*>(f16), beyond,
+                                                           groups);
+@@ -258,6 +265,10 @@ Activation small_prepare(const Tensor& x, WorkspaceArena& workspace, cudaStream_
+     return out;
+ }
+ 
++Activation small_prepare(const Tensor& x, WorkspaceArena& workspace, cudaStream_t stream) {
++    return small_prepare_impl<false>(x, workspace, stream);
++}
++
+ std::size_t qpn_workspace_bytes(std::int32_t k) {
+     return kQpnColumns * (std::size_t(k) * sizeof(__half) + sizeof(QpnCorrections));
+ }
+@@ -283,6 +294,10 @@ Activation prepare_weight_for(const Tensor& x, const Weight& w, WorkspaceArena&
+         }
+         return out;
+     }
++    if (!current_device_pascal() && w.layout == QuantLayout::VoltaQpn) {
++        if (takes(x.ne[1])) { return prepare_wide_qpn(x, w.n, workspace, stream); }
++        return small_prepare_impl<true>(x, workspace, stream);
++    }
+ #endif
+     return prepare_for(x, w.n, workspace, stream, integer);
+ }
+diff --git a/src/ops/linear/sm70/sm70_small.cuh b/src/ops/linear/sm70/sm70_small.cuh
+index 2ccb0db9bac653b9b8c72f6f6d91e054e3b27f82..8f5de4565c8bf2a9931e1ea7a307cbd1583a9577 100644
+--- a/src/ops/linear/sm70/sm70_small.cuh
++++ b/src/ops/linear/sm70/sm70_small.cuh
+@@ -32,6 +32,7 @@
+ #include <cuda_fp8.h>
+ 
+ #include <cstdint>
++#include <type_traits>
+ 
+ namespace ninfer::ops::detail::sm70 {
+ 
+@@ -570,6 +571,13 @@ __device__ __forceinline__ void add_saturated(const Decoder& dec,
+                                                                      : lo_word & 0xffff0000u);
+                         const float hi = __uint_as_float(pr % 2 == 0 ? hi_word << 16
+                                                                      : hi_word & 0xffff0000u);
++                        if constexpr (std::is_same_v<Decoder, Nvfp4Decoder>) {
++                            if (dec.packed) {
++                                part = fmaf(w.x, fp16_residual(lo), part);
++                                part = fmaf(w.y, fp16_residual(hi), part);
++                                continue;
++                            }
++                        }
+                         part = fmaf(w.x, saturated_excess(lo), part);
+                         part = fmaf(w.y, saturated_excess(hi), part);
+                     }
+diff --git a/tests/ops/linear/test_volta_fp8_qpn.cpp b/tests/ops/linear/test_volta_fp8_qpn.cpp
+index 3ef02b918e09f5b4400a404351d947f0ba1cde9e..f65495fd4fe5667375366715e2b104dc5eb24a1d 100644
+--- a/tests/ops/linear/test_volta_fp8_qpn.cpp
++++ b/tests/ops/linear/test_volta_fp8_qpn.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "artifact/permute_volta_qpn.h"
+ #include "core/weight_view.h"
+ #include "ninfer/ops/gdn_input_proj.h"
+@@ -223,8 +224,9 @@ void attention() {
+             if (direct)
+                 ops::attn_input_proj(x, w, qt, gt, kt, vt, nullptr);
+             else {
+-                const auto size = ops::attn_input_proj_workspace_capacity_bytes(
+-                    w.qtype, rows, K, ops::LinearPolicy::A16Only, tokens, tokens);
++                const auto size = ops::detail::sm70::preferred_workspace(
++                    ops::attn_input_proj_workspace_capacity_bytes, w, ops::LinearPolicy::A16Only,
++                    tokens, tokens);
+                 WorkspaceArena ws(std::max<size_t>(1, size));
+                 ops::attn_input_proj(x, w, qt, gt, kt, vt, ops::LinearPolicy::A16Only, ws, nullptr);
+             }
+@@ -419,19 +421,27 @@ void vocabulary_head() {
+         dx.send(input);
+         Tensor x(dx.p, DType::BF16, {k, width}), y(dy.p, DType::FP32, {rows, width});
+         const auto policy = ops::LinearPolicy::A16Only;
+-        WorkspaceArena scratch(std::max<std::size_t>(1, ops::linear_workspace_capacity_bytes(
+-                                       w.qtype, rows, k, policy, width, width)));
+-        ops::linear(x, w, y, policy, scratch, nullptr);
+-        const auto logits = dy.read<float>(std::size_t(rows) * width);
+-        for (int row : sample) {
+-            for (int t = 0; t < width; ++t) {
+-                const float dot = ((row & 1) ? -1.f : 1.f) * float(input[std::size_t(t) * k]) +
+-                                  0.5f * float(input[std::size_t(t + 1) * k - 1]);
+-                const float expected = dot * (1.f + (row % 8) / 128.f);
+-                if (logits[std::size_t(t) * rows + row] != expected) {
+-                    throw std::runtime_error("incorrect FP32 text output head logit");
++        const auto minimum =
++            ops::linear_workspace_capacity_bytes(w.qtype, rows, k, policy, width, width);
++        const auto preferred = ops::detail::sm70::preferred_workspace(
++            ops::linear_workspace_capacity_bytes, w, policy, width, width);
++        for (const auto capacity : {preferred, minimum}) {
++            WorkspaceArena scratch(std::max<std::size_t>(1, capacity));
++            ops::linear(x, w, y, policy, scratch, nullptr);
++            const auto logits = dy.read<float>(std::size_t(rows) * width);
++            for (int row : sample) {
++                for (int t = 0; t < width; ++t) {
++                    const float dot = ((row & 1) ? -1.f : 1.f) * float(input[std::size_t(t) * k]) +
++                                      0.5f * float(input[std::size_t(t + 1) * k - 1]);
++                    const float expected = dot * (1.f + (row % 8) / 128.f);
++                    if (logits[std::size_t(t) * rows + row] != expected) {
++                        throw std::runtime_error("incorrect FP32 text output head logit");
++                    }
+                 }
+             }
++            if (width <= 8 && (preferred <= minimum || scratch.peak_used() != capacity)) {
++                throw std::runtime_error("incorrect FP8 text head scratch use");
++            }
+         }
+     }
+ }
+diff --git a/tests/ops/linear/test_volta_nvfp4_qpn.cpp b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+index d052f78a36c76aaf06a17714b84c77deff762496..79f98ad8985788fa82e1df6a7590359d99b9ec18 100644
+--- a/tests/ops/linear/test_volta_nvfp4_qpn.cpp
++++ b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "artifact/permute_volta_qpn.h"
+ #include "core/weight_view.h"
+ #include "ninfer/ops/linear.h"
+@@ -40,27 +41,43 @@ bool tiny_minimum(bool swiglu) {
+     const WeightParent parent{geometry, payload, divisor};
+     const Weight w = native_weight(
+         {{shape.begin(), shape.end()}, {{&parent, 0, geometry.elements}}}, 1);
+-    const auto want = test::f32_to_bf16(swiglu ? 1.0F / (1.0F + std::exp(-1.0F)) : 1.0F);
+     const auto policy = ops::LinearPolicy::A16Only;
+-    for (const int tokens : {1, 4, 8}) {
+-        const auto preferred = swiglu ? ops::linear_swiglu_workspace_capacity_bytes(
+-                                            w.qtype, n, k, policy, tokens, tokens)
+-                                      : ops::linear_workspace_capacity_bytes(
+-                                            w.qtype, n, k, policy, tokens, tokens);
++    for (const int tokens : {1, 4, 8, 9, 128}) {
++        const ops::detail::sm70::WorkspaceQuery query =
++            swiglu ? static_cast<ops::detail::sm70::WorkspaceQuery>(ops::linear_swiglu_workspace_capacity_bytes)
++                   : static_cast<ops::detail::sm70::WorkspaceQuery>(ops::linear_workspace_capacity_bytes);
++        const auto minimum = query(w.qtype, n, k, policy, tokens, tokens);
++        const auto preferred =
++            ops::detail::sm70::preferred_workspace(query, w, policy, tokens, tokens);
++        if (tokens <= 8 && preferred <= minimum) {
++            throw std::runtime_error("missing packed activation workspace");
++        }
+         std::vector<std::uint16_t> input(std::size_t(tokens) * k);
+-        for (int t = 0; t < tokens; ++t) { input[std::size_t(t) * k] = test::f32_to_bf16(divisor); }
++        // A three-quarter FP16 subnormal quantum rounds up to a nonzero half. Its
++        // correction must subtract the product already present in the original GEMM.
++        for (int t = 0; t < tokens; ++t) {
++            const float value = t % 2 == 0 ? divisor : std::ldexp(3.0F, -26);
++            input[std::size_t(t) * k] = test::f32_to_bf16(value);
++        }
+         test::GuardedDeviceBuffer dx(input.size() * 2), dy(std::size_t(tokens) * rows * 2);
+         dx.copy_from_host(input.data(), input.size() * 2);
+         Tensor x(dx.data(), DType::BF16, {k, tokens});
+         Tensor y(dy.data(), DType::BF16, {rows, tokens});
+-        for (auto capacity : {preferred, std::size_t{1}}) {
++        for (const bool use_minimum : {false, true}) {
++            if (use_minimum && preferred == minimum) { continue; }
++            const auto capacity = use_minimum ? minimum : preferred;
+             WorkspaceArena scratch(std::max(std::size_t{1}, capacity));
+             if (swiglu) { ops::linear_swiglu(x, w, y, policy, scratch, nullptr); }
+             else { ops::linear(x, w, y, policy, scratch, nullptr); }
++            if (scratch.peak_used() != capacity) {
++                throw std::runtime_error("incorrect NVFP4 scratch use");
++            }
+             test::cuda_synchronize();
+             std::vector<std::uint16_t> output(std::size_t(tokens) * rows);
+             dy.copy_to_host(output.data(), output.size() * 2);
+             for (int t = 0; t < tokens; ++t) {
++                const float dot = test::bf16_to_f32(input[std::size_t(t) * k]) / divisor;
++                const auto want = test::f32_to_bf16(swiglu ? dot * dot / (1.0F + std::exp(-dot)) : dot);
+                 const auto value = output[std::size_t(t) * rows];
+                 if (value != want) {
+                     std::cerr << (swiglu ? "SwiGLU" : "projection") << " tiny input T=" << tokens
+@@ -108,10 +125,11 @@ void check_projection(bool swiglu) {
+         for (const bool no_scratch : {false, true}) {
+             if (no_scratch && tokens > 8) { continue; }
+             const auto policy = ops::LinearPolicy::A16Only;
+-            const auto capacity = swiglu ? ops::linear_swiglu_workspace_capacity_bytes(
+-                                               weight.qtype, n, k, policy, tokens, tokens)
+-                                         : ops::linear_workspace_capacity_bytes(
+-                                               weight.qtype, n, k, policy, tokens, tokens);
++            const ops::detail::sm70::WorkspaceQuery query =
++                swiglu ? static_cast<ops::detail::sm70::WorkspaceQuery>(ops::linear_swiglu_workspace_capacity_bytes)
++                   : static_cast<ops::detail::sm70::WorkspaceQuery>(ops::linear_workspace_capacity_bytes);
++            const auto capacity =
++                ops::detail::sm70::preferred_workspace(query, weight, policy, tokens, tokens);
+             // A one-byte arena exercises the direct route without space for a prepared plane.
+             WorkspaceArena scratch(no_scratch ? 1 : std::max<std::size_t>(1, capacity));
+             std::vector<std::uint16_t> input(std::size_t(tokens) * k);
+diff --git a/tests/ops/linear_swiglu/linear_swiglu_test_common.cpp b/tests/ops/linear_swiglu/linear_swiglu_test_common.cpp
+index bdb2856ad7418463a6f705087662a2b6b5b58d90..deb34999195981827da6fea0bfc15af9ed60ca50 100644
+--- a/tests/ops/linear_swiglu/linear_swiglu_test_common.cpp
++++ b/tests/ops/linear_swiglu/linear_swiglu_test_common.cpp
+@@ -332,8 +332,14 @@ int run_profile(std::string_view label, const Profile& profile,
+                                             ActivationCompute::Int8Grouped
+                                         ? ops::LinearPolicy::AllowNvfp4Int8
+                                         : ops::LinearPolicy::A16Only))));
+-    const std::size_t workspace_bytes = ops::linear_swiglu_workspace_capacity_bytes(
++    std::size_t workspace_bytes = ops::linear_swiglu_workspace_capacity_bytes(
+         profile.qtype, profile.gate_up_rows, profile.input_rows, policy, 1, maximum_tokens);
++    if (profile.activation_compute == ActivationCompute::Int8Grouped) {
++        // The integer execution guard runs the same width with A16 in this arena.
++        workspace_bytes = std::max(workspace_bytes, ops::linear_swiglu_workspace_capacity_bytes(
++            profile.qtype, profile.gate_up_rows, profile.input_rows, ops::LinearPolicy::A16Only,
++            1, maximum_tokens));
++    }
+     WorkspaceArena workspace(std::max<std::size_t>(workspace_bytes, 256));
+ 
+     int failures        = 0;

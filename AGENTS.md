@@ -1,4 +1,4 @@
-# Volta prefill qualification
+# Volta prefill and decode qualification
 
 This repository carries a mail patch for the Tesla PG500-216. The target is
 `iamwavecut/ninfer-all` release `2026-12-09.1`, commit
@@ -9,10 +9,16 @@ The donor vendors the CUTLASS v4.4.2 headers at
 included in the patch. The historical donor binary's local K8V4 modification
 does not occur in the patch.
 
-The [qualification report](results/README.md) records the measured performance,
-numerical differences and cache behavior. The tested executable on this host is
-`.work/patched-v4/apps/ninfer-serve`. Its source tree and checksums are in
-[the build manifest](results/build.json) and [binary hashes](results/binaries.sha256).
+The current SM70 decode build on this host is `.work/decode-v14-final/apps/ninfer-serve`.
+The [decode qualification](results/sm70-decode/carbon-review/README.md) records cold
+300-token generations on stock, v14 and ninfer-volta. The
+[build manifest](results/sm70-decode/carbon-review/build.json) and
+[binary hashes](results/sm70-decode/carbon-review/binaries.sha256) identify the
+verified native images. The [Carbon High review](results/sm70-decode/carbon-review/review.md)
+and [v13 report](results/sm70-decode/README.md) document the starting revision.
+The [previous SM70 report](results/sm70-fixes/README.md) describes the earlier
+prefill patch at `.work/patched-sm70/apps/ninfer-serve`.
+The [v4 results](results/README.md) cover `.work/patched-v4/apps/ninfer-serve`.
 
 ## Apply and build
 
@@ -41,19 +47,59 @@ qualification/build.sh .work/verified .work/patched
 python3 qualification/build_checks.py .work/verified .work/patched --tests
 ```
 
-The release owns KV pages, cache eviction, FP16/FP32 state conversion, model
-loading and server configuration. The patch adds dense INT8 prefill for
+The release owns KV pages, cache eviction, FP16/FP32 state conversion and server
+configuration. The patch adds dense INT8 prefill for
 Q24/KV4, row-FP8 sparse prefill for Q16/KV2, two-stage GDN for 32/48 value
 heads, and CUTLASS for eligible prepared FP16 projections with FP32 accumulation.
-The 27B wide FP8 GDN input uses the existing row-scale epilogue for both output
-planes. On 35B, the wide hyper-connection down and up projections scale BF16
-each weight and activation row by a power of two before the prepared GEMM and
-undoes the scaling on the FP32 output. Non-finite rows use the original BF16
-operands for their dot products.
+The 27B wide FP8 GDN input applies the weight row scale to both output planes.
+On 35B, the wide hyper-connection down and up projections scale each BF16 weight
+and activation row by a power of two before the prepared GEMM and undo that
+scaling on the FP32 output. Non-finite rows use the original operands for their
+dot products. Both wide paths record the positions of finite inputs that FP16
+cannot represent exactly after scaling. The GEMM omits those elements, then the
+FP32 epilogue restores each affected product once. The 27B A16 caller can supply the
+public workspace minimum or reserve the engine's preferred workspace for the prepared path.
+The builds target native SM70 with PTX disabled. See [SM70 fix qualification](results/sm70-fixes/README.md).
+
+For 27B decode, the loader rearranges eligible device-resident NVFP4 and FP8
+weights into 32-row panels on upload and on restoration. Each data file stays
+in its original format. The narrow projection kernels stage BF16 inputs using
+a per-token power-of-two scale, accumulate in FP32, and account for values
+outside the exact FP16 representation. The indexed Q4 head and Q8 MTP
+projections use dedicated single-token reductions. For ordinary and MTP decode,
+the distinct, device-resident 27B FP8 output head also uses a packed projection.
+Its output stays in FP32. The 27B MTP benchmark uses `--spec mtp --draft-tokens 3
+--lm-head-draft`. The 35B adaptive benchmark uses `--spec dflash2 --draft-tokens 7
+--adaptive-mtp --full-draft-head` with the attached drafter. The decode report
+also measures the indexed head under `--lm-head-draft`. On 35B, narrow Q8
+projections and the small BF16 GDN controls have separate row reductions.
+Single-sequence DFlash2 uses the width selected by its controller on the
+single-device, 40-layer, top-8, 256-expert configuration with resident experts.
 The route checks include compute capability 7.0. Inspect the width, layout,
 stride and capability predicates before extending them.
 
+On the indexed 27B DFlash2 path, the release also packs the separate FP8
+target head and the joined Q8 drafter gate/up projections. The Q4 proposal
+operation retains global-ID tie ordering at every verification width. The 35B
+loader can pack a dedicated full vocabulary head. Indexed proposal modes retain
+the row layout needed to gather tokens mentioned in the prompt. On 35B the
+SM70 DFlash2 attention kernel requires a full 2048-token ring and standalone
+proposal widths from one through six. Adaptive decoding uses this route. Fused
+fixed-width proposals use original attention. Separate CUDA Graphs cover short and full rings. The benchmark
+report gives the matched arguments, confidence floors and rates separately for
+8K prose and the shorter prompts. [300-token results](results/sm70-decode/carbon-review/README.md)
+
 ## Reproduce on the PG500
+
+The 300-token decode comparison uses two disjoint 8K prose prompts and a
+short reasoning prompt on both models. Use `--short-reasoning` for the 27B
+short-prompt comparison. The runner verifies that each request reached its
+output limit, missed the prefix cache and used the selected speculative backend. It
+records the engine rate and the client interval between first output and
+stream completion. Use the attached 35B drafter for the release comparison.
+The [v13 decode report](results/sm70-decode/README.md) gives the matched commands
+and [35B replay instructions](qualification/dflash-replay.md) specify the
+artifact and fixed-prefix controls.
 
 The runner uses the local artifact paths in `qualification/measure.py`. Check
 `results/artifacts.sha256` against the corresponding files, including the 35B
@@ -66,17 +112,17 @@ on port 8082. Build both binaries and test programs first. The wrapper records
 the active model and backend command, checks scheduler gauges and GPU activity,
 stops the compose service, and restores the same profile with a generation
 check when its child exits. Give each window a new evidence directory on the
-models volume. Use Python 3, PyYAML, Docker Compose, Nsight Systems, and
+models volume. Use Python 3, PyYAML, patch, Docker Compose, Nsight Systems, and
 `nvidia-smi` from a shell with access to that service and the device.
 
 ```bash
 mkdir -p .work/runs
-for mode in profile tests quality cache smoke speed; do
+for mode in tests memcheck profile quality cache smoke speed; do
   python3 qualification/window.py ".work/runs/$mode" -- \
     python3 qualification/measure.py --mode "$mode" \
     --stock .work/baseline --patched .work/patched || break
 done
-python3 qualification/report.py speed .work/runs/speed/speed
+python3 qualification/report.py speed .work/runs/speed/speed --reference-speed results/speed.json --require-gates
 python3 qualification/report.py quality .work/runs/quality/quality
 ```
 
@@ -102,7 +148,19 @@ python3 qualification/donor_tokens.py \
 For a matched donor comparison report the candidate/donor mean ratio and
 check it against 0.90. Record unmatched inputs explicitly.
 
-The retained final GPU window is `.work/runs/dense-v2`. Its
+The selected release's 300-token comparisons, operation tests, scoring, cache
+and suspend/resume evidence are in `.work/runs/decode-release-final`.
+The initial clean decode build was tested in `.work/runs/decode-native-final`
+and the isolated head and workspace corrections in `.work/runs/decode-head-final`.
+A final operation recheck in `.work/runs/decode-release-op-recheck` ran the tests
+whose executables changed when the qualification linker refreshed a stale test
+helper archive. All four windows restored the original serving profile.
+The [release checks](results/sm70-decode/qualification.json) include the final per-model
+48-step forced decode and 8,191-token scoring comparisons. Reproduction uses
+the shared fixed inputs under `.work/runs/decode-v8-checks/incremental`.
+The earlier SM70 qualification window is `.work/runs/sm70-fixes`. It contains both clean-build
+arms, all three speed rounds, the matched 27B donor runs and the service restoration probe.
+The retained v4 GPU window is `.work/runs/dense-v2`. Its
 `candidate-v4` subdirectory contains the timed requests, scoring reports and
 sampled logits, cache telemetry, smoke responses and final Nsight traces.
 The original stock traces are under `.work/runs/profile-2` (27B) and
@@ -114,7 +172,9 @@ To trace only an updated candidate, add `--arms patched` to the profiling comman
 To select one numerical suite, use `--mode tests --ops hyper_connection`.
 Scoring compares public vocabulary logits before the upstream scoring reduction
 at four positions, plus perplexity over matched disjoint windows of 8192 tokens.
-The scoring tap links only into the measurement executable. The cache runs
+The scoring overlay links only into the measurement executable in both arms. It requests
+2,048-token backbone chunks, projects the 35B head in tiles of at most 512 rows, and
+records actual backbone widths, head widths, target-token and device-profile digests. The cache runs
 request automatic host cache with a 4096 MiB reserve, record observed occupancy
 and transfers, and replay a branch after disjoint prompts displace it.
 Archived smoke profiles preserve their own KV, speculation and table settings.

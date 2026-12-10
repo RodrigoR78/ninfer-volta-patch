@@ -1,0 +1,20 @@
+{
+  "operations": {
+    "ninfer_gated_delta_net_two_stage_test": "OK gated_delta_net two-stage correctness",
+    "ninfer_gdn_input_proj_conv_snapshot_test": "OK gdn_input_proj_conv_snapshot",
+    "ninfer_gdn_input_proj_test": "OK gdn_input_proj",
+    "ninfer_hyper_connection_test": "PASS hyper_connection",
+    "ninfer_linear_nvfp4_a16_test": "OK NVFP4_A16 Linear",
+    "ninfer_softmax_attention_test": "PASS INT8 prompt-scale causal attention",
+    "ninfer_sparse_attention_test": "PASS sparse_softmax_attention"
+  },
+  "memcheck": "0 errors",
+  "smoke": {
+    "smoke-qwen3.8-27b-hybrid": "READY.",
+    "smoke-qwen4-35b-a3b-q4-1m": "READY."
+  },
+  "restored_model": "qwen4-35b-a3b-q4-1m",
+  "restored_backend_matches": true,
+  "restored_reply": "READY",
+  "raw_evidence": ".work/runs/sm70-fixes"
+}

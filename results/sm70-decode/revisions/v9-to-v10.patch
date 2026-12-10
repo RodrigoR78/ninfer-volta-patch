@@ -1,0 +1,160 @@
+--- a/src/artifact/permute_volta_qpn.h
++++ b/src/artifact/permute_volta_qpn.h
+@@ -16,7 +16,7 @@
+     const bool mlp = (n == 34816 && k == 5120) || (n == 5120 && k == 17408);
+     if (g.format == QType::NVFP4) { return g.layout == QuantLayout::BlockScaleK16M128x4 && mlp; }
+     return g.format == QType::FP8_E4M3FN_ROW_BF16 && g.layout == QuantLayout::RowScale &&
+-           (mlp || ((n == 16384 || n == 14336) && k == 5120) || (n == 5120 && k == 6144));
++           (mlp || ((n == 16384 || n == 14336 || n == 248320) && k == 5120) || (n == 5120 && k == 6144));
+ }
+ 
+ void permute_volta_qpn(const WeightGeometry& geometry, std::byte* data, cudaStream_t stream);
+--- a/src/models/qwen3_5/load/storage_trades.cpp
++++ b/src/models/qwen3_5/load/storage_trades.cpp
+@@ -4,6 +4,7 @@
+ #include "artifact/permute_volta_qpn.h"
+ #include "core/qtype.h"
+ 
++#include <algorithm>
+ #include <initializer_list>
+ #include <numeric>
+ #include <span>
+@@ -86,7 +87,8 @@
+ 
+ // A joined gate/up object has two adjacent bindings; the down projection occupies its own
+ // complete object. Exclude shared objects so another consumer never sees a private encoding.
+-void select_volta_projection_panels(Bindings& bindings, const ModelWeights& weights) {
++void select_volta_projection_panels(Bindings& bindings, const ModelWeights& weights,
++                                    const LoadOptions& options) {
+     std::unordered_map<std::size_t, std::size_t> references;
+     for (const auto& parameter : bindings.weights) {
+         for (const auto& part : parameter.reference.binding.parts) { ++references[part.object.index]; }
+@@ -127,6 +129,15 @@
+             select({{attention->output, 5120}}, 6144);
+         }
+     };
++    // The full text head is also a linear_topk input for some speculative backends.
++    // Ordinary and MTP inference consume it only through dense Linear, including scoring.
++    // The selector rejects a tied embedding, a sliced head, and a shared resident object.
++    if ((options.speculative == SpeculativeBackend::None || options.speculative == SpeculativeBackend::Mtp) &&
++        weights.text.layers.size() == 64 &&
++        std::all_of(weights.text.layers.begin(), weights.text.layers.end(),
++                    [](const BlockWeights& layer) { return std::holds_alternative<DenseWeights>(layer.ffn); })) {
++        select({{weights.text.output_head, 248320}}, 5120);
++    }
+     for (const auto& block : weights.text.layers) { visit(block); }
+     if (weights.mtp) { visit(weights.mtp->layer); }
+ }
+@@ -143,7 +154,7 @@
+     }
+     if (ops::kBuildVolta && rank_tiers.size() == 1 && rank_tiers.front() == ops::DeviceTier::Volta &&
+         !options.tensor_parallel && !options.nvfp4_w4a8_int && !options.prefill_cublas) {
+-        select_volta_projection_panels(bindings, weights);
++        select_volta_projection_panels(bindings, weights, options);
+     }
+     // sm_70's projection routes (ops/linear/sm70) read row-split codes in the panel layout, where
+     // one 128-byte line holds a k-group's records of four rows: row-major records cost the decode
+--- a/src/ops/linear/sm70/sm70_small.h
++++ b/src/ops/linear/sm70/sm70_small.h
+@@ -43,7 +43,7 @@
+                   cudaStream_t stream);
+ 
+ inline bool qpn_dense_fp8_geometry(int n, int k) {
+-    return (k == 5120 && (n == 16384 || n == 34816 || n == 14336)) ||
++    return (k == 5120 && (n == 16384 || n == 34816 || n == 14336 || n == 248320)) ||
+            (n == 5120 && (k == 6144 || k == 17408));
+ }
+ 
+--- a/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
++++ b/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
+@@ -361,7 +361,7 @@
+         return;
+     }
+     if constexpr (!Paired) {
+-        if (w.n == 16384 && w.k == 5120) {
++        if ((w.n == 16384 || w.n == 248320) && w.k == 5120) {
+             const QpnFp8Weight weight{static_cast<const uint4*>(w.qdata)};
+             if (x.tokens <= 4) { launch_qpn_in_block<false, 4>(x, w, weight, epilogue, stream); }
+             else { launch_qpn_in_block<false, 8>(x, w, weight, epilogue, stream); }
+@@ -380,7 +380,7 @@
+     };
+     if (w.qtype == QType::FP8_E4M3FN_ROW_BF16) {
+         const QpnFp8Weight weight{static_cast<const uint4*>(w.qdata)};
+-        if (!Paired && x.tokens <= 4 && w.n == 16384 && w.k == 5120) { launch.template operator()<4>(weight); }
++        if (!Paired && x.tokens <= 4 && (w.n == 16384 || w.n == 248320) && w.k == 5120) { launch.template operator()<4>(weight); }
+         else if (!Paired && w.k == 17408) { launch.template operator()<16>(weight); }
+         else { launch.template operator()<8>(weight); }
+     } else {
+--- a/tests/ops/linear/test_volta_fp8_qpn.cpp
++++ b/tests/ops/linear/test_volta_fp8_qpn.cpp
+@@ -1,6 +1,7 @@
+ #include "artifact/permute_volta_qpn.h"
+ #include "core/weight_view.h"
+ #include "ninfer/ops/gdn_input_proj.h"
++#include "ninfer/ops/linear.h"
+ #include "ninfer/ops/linear_add.h"
+ #include "ninfer/ops/linear_swiglu.h"
+ #include "ninfer/ops/attn_input_proj.h"
+@@ -387,6 +388,54 @@
+             compare(r < C ? float(qkv[t * C + r]) : float(out[t * V + r - C]), rowvalue(r, t),
+                     "first-use capture", r, t);
+ }
++// Allocate one resident head and seed only selected vocabulary rows. The final two
++// samples straddle the last public token and the padded portion of the archive.
++void vocabulary_head() {
++    constexpr int rows = 248320, k = 5120;
++    constexpr std::array sample{0, 31, 32, 65535, 131072, 248076, 248077, rows - 1};
++    const std::array<std::uint64_t, 2> shape{rows, k};
++    auto g = weight_geometry(QType::FP8_E4M3FN_ROW_BF16, QuantLayout::RowScale, shape);
++    Buffer data(g.bytes);
++    auto* base = static_cast<std::byte*>(data.p);
++    for (int row : sample) {
++        const std::uint8_t first = row & 1 ? 0xb8 : 0x38; // E4M3 -1 or +1.
++        const std::uint8_t last = 0x30;                    // E4M3 +0.5.
++        const Half scale(1.f + (row % 8) / 128.f);
++        check(cudaMemcpy(base + std::size_t(row) * k, &first, 1, cudaMemcpyHostToDevice));
++        check(cudaMemcpy(base + std::size_t(row + 1) * k - 1, &last, 1, cudaMemcpyHostToDevice));
++        check(cudaMemcpy(base + g.scale_offset + 2u * row, &scale, sizeof(scale), cudaMemcpyHostToDevice));
++    }
++    artifact::permute_volta_qpn(g, base, nullptr);
++    g.layout = QuantLayout::VoltaFp8Qpn;
++    const WeightParent parent{g, base, 1.f};
++    const Weight w = native_weight({g.shape, {{&parent, 0, g.elements}}}, 1.f);
++    for (int width : {1, 4, 8, 9}) {
++        std::vector<Half> input(std::size_t(k) * width);
++        for (int t = 0; t < width; ++t) {
++            input[std::size_t(t) * k] = Half(1.f + (t + 1) / 128.f);
++            input[std::size_t(t + 1) * k - 1] = Half(0.5f + t / 128.f);
++        }
++        Buffer dx(input.size() * sizeof(Half)), dy(std::size_t(rows) * width * sizeof(float));
++        dx.send(input);
++        Tensor x(dx.p, DType::BF16, {k, width}), y(dy.p, DType::FP32, {rows, width});
++        const auto policy = ops::LinearPolicy::A16Only;
++        WorkspaceArena scratch(std::max<std::size_t>(1, ops::linear_workspace_capacity_bytes(
++                                       w.qtype, rows, k, policy, width, width)));
++        ops::linear(x, w, y, policy, scratch, nullptr);
++        const auto logits = dy.read<float>(std::size_t(rows) * width);
++        for (int row : sample) {
++            for (int t = 0; t < width; ++t) {
++                const float dot = ((row & 1) ? -1.f : 1.f) * float(input[std::size_t(t) * k]) +
++                                  0.5f * float(input[std::size_t(t + 1) * k - 1]);
++                const float expected = dot * (1.f + (row % 8) / 128.f);
++                if (logits[std::size_t(t) * rows + row] != expected) {
++                    throw std::runtime_error("incorrect FP32 text output head logit");
++                }
++            }
++        }
++    }
++}
++
+ } // namespace
+ 
+ int main() {
+@@ -429,6 +478,7 @@
+         mlp_and_residual(5120, 17408, false);
+         mlp_and_residual(5120, 6144, false);
+         attention();
++        vocabulary_head();
+         std::cout << "OK Volta FP8 GDN packed projections, snapshot, record and history\n";
+     } catch (const std::exception& e) {
+         std::cerr << e.what() << "\n";

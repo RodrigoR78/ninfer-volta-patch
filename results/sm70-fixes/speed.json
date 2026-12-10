@@ -1,0 +1,370 @@
+{
+  "27b-8192": {
+    "metrics": {
+      "stock": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 319.60013436467335,
+          "minimum": 318.8860576443984,
+          "maximum": 320.92194691332713,
+          "sample_sd": 1.1459574192160467
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 25.637430748000043,
+          "minimum": 25.53340898299939,
+          "maximum": 25.69369582500076,
+          "sample_sd": 0.09018588507208534
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 6.836079640896992,
+          "minimum": 6.827546110518167,
+          "maximum": 6.852001602674334,
+          "sample_sd": 0.01380070516488271
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 21524,
+          "minimum": 21524,
+          "maximum": 21524,
+          "sample_sd": 0.0
+        }
+      },
+      "patched": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 876.3784952101453,
+          "minimum": 874.7109179184298,
+          "maximum": 878.6723610291829,
+          "sample_sd": 2.0536396639928616
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 9.351861289314305,
+          "minimum": 9.32733874997939,
+          "maximum": 9.369572668976616,
+          "sample_sd": 0.02192532555129671
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 6.834340929915738,
+          "minimum": 6.832043583818722,
+          "maximum": 6.837894960521375,
+          "sample_sd": 0.003121553186274872
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 21514,
+          "minimum": 21514,
+          "maximum": 21514,
+          "sample_sd": 0.0
+        }
+      },
+      "volta": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 955.6138136258588,
+          "minimum": 955.3073903475902,
+          "maximum": 956.1389184748443,
+          "sample_sd": 0.4568653834907171
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 8.580503153672908,
+          "minimum": 8.578889735013945,
+          "maximum": 8.5817665939976,
+          "sample_sd": 0.0014700146355742395
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 32.103825399165245,
+          "minimum": 32.03876324904532,
+          "maximum": 32.16903458727535,
+          "sample_sd": 0.06513579358684983
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 31946,
+          "minimum": 31946,
+          "maximum": 31946,
+          "sample_sd": 0.0
+        }
+      }
+    },
+    "gains_pct": [
+      172.88635604574017,
+      175.54430178600745,
+      174.21058367913008
+    ],
+    "beats_stock_range": true,
+    "same_donor_tokens": true,
+    "same_donor_wire_request": true,
+    "ratio_to_volta_mean": 0.9170843731160884,
+    "reaches_90pct_volta": true,
+    "change_from_reference": {
+      "prefill_pct": -0.7600936623951338,
+      "ttft_seconds": 0.07099512764640892,
+      "peak_vram_mib": 0
+    }
+  },
+  "27b-32768": {
+    "metrics": {
+      "stock": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 296.2047933200444,
+          "minimum": 295.8620559462568,
+          "maximum": 296.69063289169816,
+          "sample_sd": 0.432427586891512
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 110.64040956666577,
+          "minimum": 110.4588203470048,
+          "maximum": 110.76859369900194,
+          "sample_sd": 0.16164454805533013
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 6.765191429681192,
+          "minimum": 6.755189882512762,
+          "maximum": 6.771008430792279,
+          "sample_sd": 0.008699967626225203
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 21524,
+          "minimum": 21524,
+          "maximum": 21524,
+          "sample_sd": 0.0
+        }
+      },
+      "patched": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 801.3650630018789,
+          "minimum": 800.5686741460227,
+          "maximum": 802.8451402486534,
+          "sample_sd": 1.2830225411168403
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 40.90445213533045,
+          "minimum": 40.828731098008575,
+          "maximum": 40.945282511995174,
+          "sample_sd": 0.06564355776760342
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 6.774535827025278,
+          "minimum": 6.7724365800277635,
+          "maximum": 6.775753324052509,
+          "sample_sd": 0.001825735465228184
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 21514,
+          "minimum": 21514,
+          "maximum": 21514,
+          "sample_sd": 0.0
+        }
+      },
+      "volta": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 859.6145068141226,
+          "minimum": 858.8298287830811,
+          "maximum": 860.3138622993083,
+          "sample_sd": 0.7456868122374969
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 38.14135746199948,
+          "minimum": 38.11028242800967,
+          "maximum": 38.176427734986646,
+          "sample_sd": 0.03325314811794712
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 30.26700718202168,
+          "minimum": 30.223066568474323,
+          "maximum": 30.299324574200636,
+          "sample_sd": 0.03943533080338931
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 31946,
+          "minimum": 31946,
+          "maximum": 31946,
+          "sample_sd": 0.0
+        }
+      }
+    },
+    "gains_pct": [
+      169.83281081147464,
+      171.35792647722616,
+      170.4440995307754
+    ],
+    "beats_stock_range": true,
+    "same_donor_tokens": true,
+    "same_donor_wire_request": true,
+    "ratio_to_volta_mean": 0.932237714288785,
+    "reaches_90pct_volta": true,
+    "change_from_reference": {
+      "prefill_pct": -0.6450401478963586,
+      "ttft_seconds": 0.2633811833317523,
+      "peak_vram_mib": 0
+    }
+  },
+  "35b-8192": {
+    "metrics": {
+      "stock": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 2208.0778672955325,
+          "minimum": 2206.994440727023,
+          "maximum": 2209.305830085995,
+          "sample_sd": 1.1624535396238878
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 3.7147900393368523,
+          "minimum": 3.7102966739912517,
+          "maximum": 3.7182998310017865,
+          "sample_sd": 0.004091233728692616
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 71.8849462782549,
+          "minimum": 71.62562077290136,
+          "maximum": 72.21674010452972,
+          "sample_sd": 0.3021493988229187
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 24824,
+          "minimum": 24824,
+          "maximum": 24824,
+          "sample_sd": 0.0
+        }
+      },
+      "patched": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 2963.086230400916,
+          "minimum": 2959.2213257877156,
+          "maximum": 2967.08030307475,
+          "sample_sd": 3.9310805499820503
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 2.768222638347652,
+          "minimum": 2.7633191290078685,
+          "maximum": 2.7741687140078284,
+          "sample_sd": 0.0054994165206094835
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 72.04419714490886,
+          "minimum": 71.9513271646273,
+          "maximum": 72.10661954584367,
+          "sample_sd": 0.08200135506210104
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 24816,
+          "minimum": 24816,
+          "maximum": 24816,
+          "sample_sd": 0.0
+        }
+      }
+    },
+    "gains_pct": [
+      34.25303696570401,
+      33.94348964681504,
+      34.382694500655276
+    ],
+    "beats_stock_range": true,
+    "change_from_reference": {
+      "prefill_pct": -5.3364031031050585,
+      "ttft_seconds": 0.14863279269775376,
+      "peak_vram_mib": 0
+    }
+  },
+  "35b-32768": {
+    "metrics": {
+      "stock": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 2179.7956477362122,
+          "minimum": 2176.803000425167,
+          "maximum": 2181.892422092834,
+          "sample_sd": 2.6603560834370703
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 15.039407373667927,
+          "minimum": 15.025062754983082,
+          "maximum": 15.059931298019364,
+          "sample_sd": 0.018237096459117207
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 71.02534161507128,
+          "minimum": 70.87977788893302,
+          "maximum": 71.2497067557432,
+          "sample_sd": 0.19715245071833568
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 24824,
+          "minimum": 24824,
+          "maximum": 24824,
+          "sample_sd": 0.0
+        }
+      },
+      "patched": {
+        "prefill_tps": {
+          "n": 3,
+          "mean": 2929.973002248228,
+          "minimum": 2927.645962988674,
+          "maximum": 2934.322227648238,
+          "sample_sd": 3.769622665615726
+        },
+        "ttft_s": {
+          "n": 3,
+          "mean": 11.190479381999467,
+          "minimum": 11.173909981996985,
+          "maximum": 11.199271012999816,
+          "sample_sd": 0.014358472807702447
+        },
+        "decode_tps": {
+          "n": 3,
+          "mean": 71.02453738040309,
+          "minimum": 70.81315469659717,
+          "maximum": 71.17244966085134,
+          "sample_sd": 0.1878685362464725
+        },
+        "peak_vram_mib": {
+          "n": 3,
+          "mean": 24816,
+          "minimum": 24816,
+          "maximum": 24816,
+          "sample_sd": 0.0
+        }
+      }
+    },
+    "gains_pct": [
+      34.49292207043333,
+      34.193179574790044,
+      34.55925332891299
+    ],
+    "beats_stock_range": true,
+    "change_from_reference": {
+      "prefill_pct": -5.208786706872193,
+      "ttft_seconds": 0.5824727536722403,
+      "peak_vram_mib": 0
+    }
+  }
+}

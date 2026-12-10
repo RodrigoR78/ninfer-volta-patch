@@ -1,0 +1,365 @@
+diff --git a/src/ops/linear/sm70/sm70_gemm.cuh b/src/ops/linear/sm70/sm70_gemm.cuh
+index bec05ea15c939ecc5a4d178be77533dce9d17abb..e7849ae4d4cdb0885a510ac34a25f28bd1472e7c 100644
+--- a/src/ops/linear/sm70/sm70_gemm.cuh
++++ b/src/ops/linear/sm70/sm70_gemm.cuh
+@@ -12,19 +12,20 @@
+ 
+ namespace ninfer::ops::detail::sm70 {
+ 
+-// The two packed NVFP4 geometries have K divisible by 256. Each mask bit
+-// covers one contiguous K/32 range of the original BF16 activation column.
++// Each mask bit covers a contiguous range of eight-value BF16 groups.
+ __device__ __forceinline__ float qpn_residual(const __half* w, const __nv_bfloat16* x,
+-                                              int k, unsigned mask) {
++                                              int k, unsigned mask, float scale, float inverse) {
+     float sum = 0.0f;
+-    const int range = k / 32;
+     while (mask) {
+         const int bucket = __ffs(mask) - 1;
+         mask &= mask - 1;
+-        for (int i = bucket * range; i < (bucket + 1) * range; i += 2) {
+-            const unsigned pair = *reinterpret_cast<const unsigned*>(x + i);
+-            const float lo = fp16_residual(__uint_as_float(pair << 16));
+-            const float hi = fp16_residual(__uint_as_float(pair & 0xffff0000u));
++        const int first = ((k / 8) * bucket / 16) * 8;
++        const int limit = ((k / 8) * (bucket + 1) / 16) * 8;
++        for (int i = first; i < limit; i += 2) {
++            const auto* bf = reinterpret_cast<const std::uint16_t*>(x + i);
++            const unsigned pair = unsigned(bf[0]) | (unsigned(bf[1]) << 16);
++            const float lo = fp16_residual(__uint_as_float(pair << 16) * scale) * inverse;
++            const float hi = fp16_residual(__uint_as_float(pair & 0xffff0000u) * scale) * inverse;
+             if (lo != 0.0f || hi != 0.0f) {
+                 const float2 a = __half22float2(*reinterpret_cast<const __half2*>(w + i));
+                 sum = fmaf(a.x, lo, sum);
+@@ -61,9 +62,15 @@ __device__ __forceinline__ float saturated_product(const float* __restrict__ pla
+         return dot;
+     }
+     if constexpr (Packed) {
+-        if (const unsigned mask = saturation.columns[t]) {
++        const unsigned meta = saturation.columns[t];
++        const int shift = static_cast<int>(meta >> 16);
++        const float inverse = __int_as_float((127 - shift) << 23);
++        value *= inverse;
++        if (const unsigned mask = meta & 0xffffu) {
++            const float scale = __int_as_float((127 + shift) << 23);
+             value += qpn_residual(weights + std::size_t(r) * saturation.k,
+-                                  saturation.x + std::size_t(t) * saturation.k, saturation.k, mask);
++                                  saturation.x + std::size_t(t) * saturation.k, saturation.k,
++                                  mask, scale, inverse);
+         }
+         return value;
+     }
+diff --git a/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh b/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
+index 3eb364a9557f8202f701780dab33432ebc62a9a1..824a4928321e350e45a8f3dc874af8994ea89460 100644
+--- a/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
++++ b/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
+@@ -7,6 +7,8 @@
+ #include "ops/linear/sm70/sm70_epilogue.cuh"
+ #include "ops/linear/sm70/sm70_small.cuh"
+ 
++#include <algorithm>
++
+ namespace ninfer::ops::detail::sm70 {
+ namespace {
+ 
+@@ -189,31 +191,40 @@ struct QpnGateUp {
+     __nv_bfloat16* out;
+ };
+ 
+-// The public minimum may leave no operand plane. Packed FP8 uses the original
+-// BF16 activations and a deterministic FP32 sum, including for tiny inputs.
+-template<bool Paired, class Epilogue>
+-__global__ void qpn_fp8_direct_kernel(QpnFp8Weight w, const __nv_bfloat16* x, int rows, int k,
+-                                      Epilogue epilogue) {
+-    const int row = blockIdx.x * blockDim.x + threadIdx.x, t = blockIdx.y;
+-    const auto* column = x + std::int64_t(t) * k;
+-    if constexpr (Paired) {
+-        if (row >= rows / 2) { return; }
+-        const int up = row + rows / 2;
+-        const float gate = qpn_full_dot(w, row, k, column) * epilogue.gate(row);
+-        const float value = qpn_full_dot(w, up, k, column) * epilogue.up(up);
+-        epilogue.out[std::int64_t(t) * (rows / 2) + row] = __float2bfloat16_rn(silu(gate) * value);
+-    } else if (row < rows) {
+-        epilogue(row, t, qpn_full_dot(w, row, k, column));
++// Scalar BF16 loads support both a minimum-scratch FP8 call and a narrow
++// residual projection whose contiguous BF16 input begins at a two-byte offset.
++template<bool Paired, class W, class Epilogue>
++__global__ void qpn_scalar_kernel(W w, const __nv_bfloat16* x, int rows, int k, int tokens,
++                                  Epilogue epilogue) {
++    const int row = blockIdx.x * blockDim.x + threadIdx.x;
++    if (row >= (Paired ? rows / 2 : rows)) { return; }
++    for (int t = blockIdx.y; t < tokens; t += static_cast<int>(gridDim.y)) {
++        const auto* column = x + std::int64_t(t) * k;
++        if constexpr (Paired) {
++            const int up = row + rows / 2;
++            const float gate = qpn_full_dot(w, row, k, column) * epilogue.gate(row);
++            const float value = qpn_full_dot(w, up, k, column) * epilogue.up(up);
++            epilogue.out[std::int64_t(t) * (rows / 2) + row] = __float2bfloat16_rn(silu(gate) * value);
++        } else {
++            epilogue(row, t, qpn_full_dot(w, row, k, column));
++        }
+     }
+ }
+ 
+ template<bool Paired, class Epilogue>
+-void launch_qpn_fp8_direct(const Activation& x, const Weight& w, Epilogue epilogue, cudaStream_t stream) {
++void launch_qpn_scalar(const Activation& x, const Weight& w, Epilogue epilogue, cudaStream_t stream) {
+     const int rows = Paired ? w.n / 2 : w.n;
+-    const dim3 grid((rows + 127) / 128, x.tokens);
+-    qpn_fp8_direct_kernel<Paired><<<grid, 128, 0, stream>>>(
+-        QpnFp8Weight{static_cast<const uint4*>(w.qdata)}, x.bf16, w.n, x.k, epilogue);
+-    CUDA_CHECK(cudaGetLastError());
++    const dim3 grid((rows + 127) / 128, std::min(x.tokens, 65535));
++    auto launch = [&](auto packed) {
++        qpn_scalar_kernel<Paired><<<grid, 128, 0, stream>>>(
++            packed, x.bf16, w.n, x.k, x.tokens, epilogue);
++        CUDA_CHECK(cudaGetLastError());
++    };
++    if (w.layout == QuantLayout::VoltaQpn) {
++        launch(QpnWeight{static_cast<const uint2*>(w.qdata), static_cast<const std::uint8_t*>(w.scales)});
++    } else {
++        launch(QpnFp8Weight{static_cast<const uint4*>(w.qdata)});
++    }
+ }
+ 
+ template<bool Paired, int Warps, bool InBlock = false, class W, class Epilogue>
+@@ -368,7 +379,7 @@ void launch_qpn_direct(const Activation& x, const Weight& w, Epilogue epilogue,
+             return;
+         }
+     }
+-    launch_qpn_fp8_direct<Paired>(x, w, epilogue, stream);
++    launch_qpn_scalar<Paired>(x, w, epilogue, stream);
+ }
+ 
+ template<bool Paired, class Epilogue>
+diff --git a/src/ops/linear/sm70/sm70_project.cu b/src/ops/linear/sm70/sm70_project.cu
+index afd5e352fc99d7fea0e8e917a7c222a53281a714..3b4a432aaf8bb91c9c00fd66a58b8a824eb0618c 100644
+--- a/src/ops/linear/sm70/sm70_project.cu
++++ b/src/ops/linear/sm70/sm70_project.cu
+@@ -17,28 +17,67 @@
+ namespace ninfer::ops::detail::sm70 {
+ namespace {
+ 
+-// One warp per K/32 range, one block per column. The existing four bytes of wide
+-// column flags identify only the ranges whose FP16 operands need correction.
+-__global__ void prepare_wide_qpn_kernel(const uint4* src, uint4* dst, int k, unsigned* masks) {
+-    __shared__ unsigned changed[32];
++// LinearAdd's wide SM70 entry also admits contiguous two-byte-aligned BF16 inputs.
++__device__ __forceinline__ uint4 wide_qpn_group(const __nv_bfloat16* src, std::size_t group) {
++    if ((reinterpret_cast<std::uintptr_t>(src) & 15u) == 0) {
++        return reinterpret_cast<const uint4*>(src)[group];
++    }
++    uint4 value;
++    auto* words = reinterpret_cast<std::uint16_t*>(&value);
++    const auto* bf = reinterpret_cast<const std::uint16_t*>(src) + group * 8;
++#pragma unroll
++    for (int j = 0; j < 8; ++j) { words[j] = bf[j]; }
++    return value;
++}
++
++// One warp per K/16 range, one block per column. Use the existing four-byte
++// column flag for the normalization shift and residual range bitmap.
++__global__ void prepare_wide_qpn_kernel(const __nv_bfloat16* src, uint4* dst, int k, unsigned* metadata) {
++    __shared__ unsigned largest;
++    __shared__ unsigned changed[16];
+     const int warp = threadIdx.x / 32, lane = threadIdx.x % 32;
+-    const int groups = k / (32 * 8);
+-    const std::size_t start = std::size_t(blockIdx.x) * (k / 8) + warp * groups;
++    const int first = (k / 8) * warp / 16;
++    const int groups = (k / 8) * (warp + 1) / 16 - first;
++    const std::size_t start = std::size_t(blockIdx.x) * (k / 8) + first;
++    if (threadIdx.x == 0) { largest = 0; }
++    __syncthreads();
++    unsigned magnitude = 0;
++    for (int i = lane; i < groups; i += 32) {
++        const uint4 x = wide_qpn_group(src, start + i);
++        const auto* bf = reinterpret_cast<const std::uint16_t*>(&x);
++#pragma unroll
++        for (int j = 0; j < 8; ++j) { magnitude = max(magnitude, bf[j] & 0x7fffu); }
++    }
++    for (int step = 16; step; step /= 2) {
++        magnitude = max(magnitude, __shfl_down_sync(0xffffffffu, magnitude, step));
++    }
++    if (lane == 0) { atomicMax(&largest, magnitude); }
++    __syncthreads();
++    // Move an ordinary column maximum into [2^14, 2^15) so its small values
++    // usually fit exactly. A large or nonfinite row keeps its original scale.
++    const int shift = min(120, max(0, 141 - int(largest >> 7)));
++    const float scale = __int_as_float((127 + shift) << 23);
+     bool inexact = false;
+     for (int i = lane; i < groups; i += 32) {
+-        const uint4 x = src[start + i];
+-        const uint4 h = make_uint4(bf16x2_to_f16x2(x.x), bf16x2_to_f16x2(x.y),
+-                                   bf16x2_to_f16x2(x.z), bf16x2_to_f16x2(x.w));
+-        dst[start + i] = h;
+-        inexact |= rounded_bf16_pair(x.x, h.x) || rounded_bf16_pair(x.y, h.y) ||
+-                   rounded_bf16_pair(x.z, h.z) || rounded_bf16_pair(x.w, h.w);
++        const uint4 input = wide_qpn_group(src, start + i);
++        uint4 output;
++        const auto* bf = reinterpret_cast<const __nv_bfloat16*>(&input);
++        auto* halves = reinterpret_cast<__half*>(&output);
++#pragma unroll
++        for (int j = 0; j < 8; ++j) {
++            const float scaled = __bfloat162float(bf[j]) * scale;
++            const __half h = __float2half_rn(fminf(fmaxf(scaled, -65504.0f), 65504.0f));
++            halves[j] = h;
++            inexact |= scaled != __half2float(h);
++        }
++        dst[start + i] = output;
+     }
+     const bool any = __any_sync(0xffffffffu, inexact);
+     if (lane == 0) { changed[warp] = any; }
+     __syncthreads();
+     if (warp == 0) {
+-        const unsigned mask = __ballot_sync(0xffffffffu, changed[lane]);
+-        if (lane == 0) { masks[blockIdx.x] = mask; }
++        const unsigned mask = __ballot_sync(0xffffffffu, lane < 16 && changed[lane]);
++        if (lane == 0) { metadata[blockIdx.x] = (unsigned(shift) << 16) | mask; }
+     }
+ }
+ 
+@@ -69,7 +108,7 @@ void convert_pass(const __nv_bfloat16* bf16, int k, int count, __half* plane, Ro
+                   cudaStream_t stream, bool packed) {
+     if (packed) {
+         auto* masks = const_cast<unsigned*>(beyond_columns(plane, k, count));
+-        prepare_wide_qpn_kernel<<<count, 1024, 0, stream>>>(reinterpret_cast<const uint4*>(bf16),
++        prepare_wide_qpn_kernel<<<count, 512, 0, stream>>>(bf16,
+             reinterpret_cast<uint4*>(plane), k, masks);
+         CUDA_CHECK(cudaGetLastError());
+     } else if (corrections.rows) {
+diff --git a/src/ops/linear/sm70/sm70_small.cu b/src/ops/linear/sm70/sm70_small.cu
+index 35560419f69e005d4cf56cd4bfdddcd223012d6c..4acb5efe7bbc53debea84641314ea676fc16af18 100644
+--- a/src/ops/linear/sm70/sm70_small.cu
++++ b/src/ops/linear/sm70/sm70_small.cu
+@@ -302,6 +302,22 @@ Activation prepare_weight_for(const Tensor& x, const Weight& w, WorkspaceArena&
+     return prepare_for(x, w.n, workspace, stream, integer);
+ }
+ 
++bool small_unaligned_packed_add(const Tensor& x, const Weight& w, const Destination& out,
++                                cudaStream_t stream) {
++#if defined(NINFER_TIER_VOLTA)
++    if (current_device_volta() && small_takes(x.ne[1]) &&
++        (w.layout == QuantLayout::VoltaQpn || w.layout == QuantLayout::VoltaFp8Qpn)) {
++        const Activation a{.bf16 = static_cast<const __nv_bfloat16*>(x.data), .k = w.k, .tokens = x.ne[1]};
++        DestinationEpilogue epilogue;
++        epilogue.factor = row_factor(w);
++        epilogue.set[epilogue.count++] = out;
++        launch_qpn_scalar<false>(a, w, epilogue, stream);
++        return true;
++    }
++#endif
++    return false;
++}
++
+ void small_project(const Activation& x, const Weight& w, std::span<const Destination> destinations,
+                    cudaStream_t stream) {
+     if (w.k != x.k || !small_shape(w) || destinations.empty() ||
+diff --git a/src/ops/linear/sm70/sm70_small.h b/src/ops/linear/sm70/sm70_small.h
+index 06aa04a9973a6994515ae82ad34aed43b809a555..c45ea75ac7a22e2c5a2a05a5df6abe96ff2899a8 100644
+--- a/src/ops/linear/sm70/sm70_small.h
++++ b/src/ops/linear/sm70/sm70_small.h
+@@ -33,6 +33,9 @@ inline constexpr std::int32_t kSmallDirectTokens = 8;
+ // small_prepare of a call no wider than kSmallDirectTokens.
+ [[nodiscard]] Activation small_direct(const Tensor& x);
+ 
++// LinearAdd admits a contiguous BF16 input at a two-byte offset.
++[[nodiscard]] bool small_unaligned_packed_add(const Tensor& x, const Weight& w, const Destination& out,
++                                              cudaStream_t stream);
+ void small_project(const Activation& x, const Weight& w, std::span<const Destination> destinations,
+                    cudaStream_t stream);
+ // Narrow SM70 row reductions for Qwen4 controls and Q8 projections, plus the 27B MTP heads.
+diff --git a/src/ops/wrapper/linear_add.cpp b/src/ops/wrapper/linear_add.cpp
+index 9398d716de7fdc2dacb00afa0d07276e563d23b1..20eae798d009607ca23a68273afc9990e4f7e3db 100644
+--- a/src/ops/wrapper/linear_add.cpp
++++ b/src/ops/wrapper/linear_add.cpp
+@@ -14,7 +14,7 @@
+ #include "ops/linear/sm70/sm70_dequantize.h"
+ #include "ops/linear/sm70/sm70_gemm.h"
+ #include "ops/linear/sm70/sm70_integer.h"
+-#include "ops/linear/sm70/sm70_project.h"
++#include "ops/linear/sm70/sm70_small.h"
+ #include "ops/linear/t2/t2_a8.h"
+ #include "ops/linear_add/fp8/fp8_linear_add_plan.h"
+ #include "ops/linear_add/nvfp4/nvfp4_linear_add_plan.h"
+@@ -242,11 +242,14 @@ void linear_add(const Tensor& x, const Weight& w, Tensor& residual_out, LinearPo
+     }
+ 
+     if (policy != LinearPolicy::AllowNvfp4Int8 && detail::sm70::covers(w, t)) {
+-        auto scope            = ws.scope();
+-        const auto activation = detail::sm70::prepare_weight_for(
+-            x, w, ws, stream, detail::sm70::integer_takes(w, t, policy));
+         const detail::sm70::Destination residual{
+             static_cast<__nv_bfloat16*>(residual_out.data), w.n, 0, 0, w.n, true};
++        if (!aligned_to(x.data, 16) && detail::sm70::small_unaligned_packed_add(x, w, residual, stream)) {
++            return;
++        }
++        auto scope = ws.scope();
++        const auto activation = detail::sm70::prepare_weight_for(
++            x, w, ws, stream, detail::sm70::integer_takes(w, t, policy));
+         detail::sm70::project_for(activation, w, {&residual, 1}, stream);
+         return;
+     }
+diff --git a/tests/ops/linear/test_volta_fp8_qpn.cpp b/tests/ops/linear/test_volta_fp8_qpn.cpp
+index f65495fd4fe5667375366715e2b104dc5eb24a1d..eb3a590e9674361571e7c2899e3833403a3604fa 100644
+--- a/tests/ops/linear/test_volta_fp8_qpn.cpp
++++ b/tests/ops/linear/test_volta_fp8_qpn.cpp
+@@ -265,14 +265,15 @@ void mlp_and_residual(int n, int k, bool swiglu) {
+     const WeightParent parent{g, static_cast<std::byte*>(codes.p), 1.f};
+     const auto w = native_weight(
+         {{static_cast<unsigned>(n), static_cast<unsigned>(k)}, {{&parent, 0, g.elements}}}, 1.f);
+-    for (int tokens : {1, 4, 8}) {
+-        std::vector<Half> input(std::size_t(tokens) * k);
++    for (auto [tokens, offset] : {std::pair{1, 0}, {4, 0}, {8, 0}, {1, 1}, {9, 1}}) {
++        if (swiglu && offset) { continue; }
++        std::vector<Half> input(std::size_t(tokens) * k + offset);
+         for (int t = 0; t < tokens; ++t)
+             for (int j = 0; j < int(columns.size()); ++j)
+-                input[std::size_t(t) * k + columns[j]] = activation(j, t);
++                input[offset + std::size_t(t) * k + columns[j]] = activation(j, t);
+         Buffer bx(input.size() * 2), by(std::size_t(rows) * tokens * 2);
+         bx.send(input);
+-        Tensor x(bx.p, DType::BF16, {k, tokens}), y(by.p, DType::BF16, {rows, tokens});
++        Tensor x(static_cast<Half*>(bx.p) + offset, DType::BF16, {k, tokens}), y(by.p, DType::BF16, {rows, tokens});
+         WorkspaceArena scratch(512u * 1024u);
+         if (swiglu) {
+             ops::linear_swiglu(x, w, y, ops::LinearPolicy::A16Only, scratch, nullptr);
+diff --git a/tests/ops/linear/test_volta_nvfp4_qpn.cpp b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+index 79f98ad8985788fa82e1df6a7590359d99b9ec18..8c0e6306f39b1b2a9af3925c4c42c0c766b4df28 100644
+--- a/tests/ops/linear/test_volta_nvfp4_qpn.cpp
++++ b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+@@ -2,6 +2,7 @@
+ #include "artifact/permute_volta_qpn.h"
+ #include "core/weight_view.h"
+ #include "ninfer/ops/linear.h"
++#include "ninfer/ops/linear_add.h"
+ #include "ninfer/ops/linear_swiglu.h"
+ #include "ops/common/device_multiprocessors.h"
+ #include "ops/op_tester.h"
+@@ -87,6 +88,27 @@ bool tiny_minimum(bool swiglu) {
+                 }
+             }
+         }
++        if (!swiglu && (tokens == 1 || tokens == 9 || tokens == 128)) {
++            // LinearAdd accepts a contiguous BF16 view at a two-byte offset.
++            std::vector<std::uint16_t> padded(input.size() + 1);
++            std::copy(input.begin(), input.end(), padded.begin() + 1);
++            test::GuardedDeviceBuffer shifted(padded.size() * 2);
++            shifted.copy_from_host(padded.data(), padded.size() * 2);
++            Tensor view(static_cast<std::uint16_t*>(shifted.data()) + 1, DType::BF16, {k, tokens});
++            const auto bytes = ops::linear_add_workspace_capacity_bytes(
++                w.qtype, n, k, policy, tokens, tokens);
++            WorkspaceArena scratch(std::max<std::size_t>(1, bytes));
++            ops::linear_add(view, w, y, policy, scratch, nullptr);
++            test::cuda_synchronize();
++            std::vector<std::uint16_t> output(std::size_t(tokens) * rows);
++            dy.copy_to_host(output.data(), output.size() * 2);
++            for (int t = 0; t < tokens; ++t) {
++                const float dot = test::bf16_to_f32(input[std::size_t(t) * k]) / divisor;
++                if (output[std::size_t(t) * rows] != test::f32_to_bf16(2.0F * dot)) {
++                    throw std::runtime_error("packed LinearAdd with unaligned input");
++                }
++            }
++        }
+     }
+     return true;
+ }

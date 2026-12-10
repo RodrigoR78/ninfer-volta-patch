@@ -1,0 +1,1952 @@
+diff --git a/src/models/qwen3_5/load/storage_trades.cpp b/src/models/qwen3_5/load/storage_trades.cpp
+index 03364e3a8bc1dc3c3e2614e914590334be56efd2..97979d28c5aac8560f9f951ebe7d60b0062952f9 100644
+--- a/src/models/qwen3_5/load/storage_trades.cpp
++++ b/src/models/qwen3_5/load/storage_trades.cpp
+@@ -94,15 +94,20 @@ void select_volta_projection_panels(Bindings& bindings, const ModelWeights& weig
+         for (const auto& part : parameter.reference.binding.parts) { ++references[part.object.index]; }
+     }
+     const auto select = [&](std::initializer_list<std::pair<WeightId, std::uint64_t>> partspec,
+-                            std::uint64_t columns) {
++                            std::uint64_t columns, bool q8_gate = false) {
+         const auto rows = std::accumulate(partspec.begin(), partspec.end(), std::uint64_t{},
+             [](auto count, auto part) { return count + part.second; });
+         const auto& first = bindings.at(partspec.begin()->first).reference.binding.parts;
+-        if (first.size() != 1 || references.at(first.front().object.index) != partspec.size()) { return; }
++        if (first.size() != 1 || references.at(first.front().object.index) != partspec.size()) {
++            return;
++        }
+         const auto object = first.front().object;
+         const auto geometry = bindings.binder.geometry(object);
+-        if (!artifact::volta_qpn_supported(geometry) || geometry.shape[0] != rows ||
+-            geometry.shape[1] != columns) { return; }
++        const bool supported = q8_gate ? geometry.format == QType::Q8_G32_FP16 &&
++                                             geometry.layout == QuantLayout::RowSplit &&
++                                             artifact::row_split_panel_supported(geometry)
++                                       : artifact::volta_qpn_supported(geometry);
++        if (!supported || geometry.shape[0] != rows || geometry.shape[1] != columns) { return; }
+         std::uint64_t begin = 0;
+         for (const auto& [id, rows_in_part] : partspec) {
+             const auto elements = rows_in_part * columns;
+@@ -110,7 +115,9 @@ void select_volta_projection_panels(Bindings& bindings, const ModelWeights& weig
+             const auto& parts = ref.binding.parts;
+             if (ref.residency != artifact::Residency::Device || parts.size() != 1 ||
+                 parts[0].object.index != object.index || parts[0].begin != begin ||
+-                parts[0].end != begin + elements) { return; }
++                parts[0].end != begin + elements) {
++                return;
++            }
+             begin += elements;
+         }
+         bindings.binder.panel_device(object);
+@@ -129,15 +136,27 @@ void select_volta_projection_panels(Bindings& bindings, const ModelWeights& weig
+             select({{attention->output, 5120}}, 6144);
+         }
+     };
+-    // The full text head is also a linear_topk input for some speculative backends.
+-    // Ordinary and MTP inference consume it only through dense Linear, including scoring.
+-    // The selector rejects a tied embedding, a sliced head, and a shared resident object.
+-    if ((options.speculative == SpeculativeBackend::None || options.speculative == SpeculativeBackend::Mtp) &&
++    // The indexed DFlash2 drafter ranks its own proposal head. Its target head, like the
++    // ordinary and MTP target, is consumed only by dense linear projections.
++    const bool indexed_dflash2 = options.dflash2() && options.proposal_enabled() && weights.draft &&
++                                 weights.proposal && weights.proposal->token_ids &&
++                                 weights.draft->output_head == weights.proposal->head &&
++                                 weights.proposal->head != weights.text.output_head;
++    if ((options.speculative == SpeculativeBackend::None || options.mtp() || indexed_dflash2) &&
+         weights.text.layers.size() == 64 &&
+         std::all_of(weights.text.layers.begin(), weights.text.layers.end(),
+-                    [](const BlockWeights& layer) { return std::holds_alternative<DenseWeights>(layer.ffn); })) {
++                    [](const BlockWeights& layer) {
++                        return std::holds_alternative<DenseWeights>(layer.ffn);
++                    })) {
+         select({{weights.text.output_head, 248320}}, 5120);
+     }
++    if (options.dflash2() && weights.draft) {
++        // Only the joined gate/up object goes through LinearSwiGLU at all widths. The down
++        // matrix and attention projections also have dedicated consumers of the stored layout.
++        for (const auto& layer : weights.draft->layers) {
++            select({{layer.mlp.gate, 17408}, {layer.mlp.up, 17408}}, 5120, true);
++        }
++    }
+     for (const auto& block : weights.text.layers) { visit(block); }
+     if (weights.mtp) { visit(weights.mtp->layer); }
+ }
+diff --git a/src/models/qwen3_5/program/planning/startup.cpp b/src/models/qwen3_5/program/planning/startup.cpp
+index 1b6af5bdca6b359b450c48f7058b6c4e5b1763b9..e5507bde5b7050810ca3efb698a2607f3553b021 100644
+--- a/src/models/qwen3_5/program/planning/startup.cpp
++++ b/src/models/qwen3_5/program/planning/startup.cpp
+@@ -1351,9 +1351,9 @@ WorkspacePlan build_workspace_plan(const SequencePlanImpl& plan) {
+                             const auto& p = block.mlp.gate_up;
+                             scratch(layout, execution::rotated_workspace_bytes(
+                                                 p.hadamard_signs, p.weight.k, tokens,
+-                                                ops::linear_swiglu_workspace_capacity_bytes(
+-                                                    p.weight.qtype, p.weight.n, p.weight.k,
+-                                                    p.policy, tokens, tokens)));
++                                                ops::detail::sm70::preferred_workspace(
++                                                    ops::linear_swiglu_workspace_capacity_bytes,
++                                                    p.weight, p.policy, tokens, tokens)));
+                         }
+                         finish_branch(false);
+                     }
+diff --git a/src/models/qwen4_exp/dflash2.cpp b/src/models/qwen4_exp/dflash2.cpp
+index f620240eb52ec080c784b95b3cc197a259ff2c82..ff290a8a375938f974f6d240eebbd71dc92f6f31 100644
+--- a/src/models/qwen4_exp/dflash2.cpp
++++ b/src/models/qwen4_exp/dflash2.cpp
+@@ -181,7 +181,7 @@ void DFlash2Drafter::propose(const DFlash2ProposalCall& call, WorkspaceArena& wo
+         Tensor flat = residual.view({h, columns});
+         ops::embedding(ids.view({columns}), p_.embedding, flat, stream);
+     }
+-    const ops::SlidingWindowAttentionExecutionEnvelope envelope{0, max_context_};
++    const ops::SlidingWindowAttentionExecutionEnvelope envelope{call.min_context, max_context_};
+     const float scale = static_cast<float>(1.0 / std::sqrt(static_cast<double>(d)));
+     // A branch's normalized input and its convolution's coefficients (both sides), then side 0:
+     // the prepared input of the branch's projections.
+diff --git a/src/models/qwen4_exp/dflash2.h b/src/models/qwen4_exp/dflash2.h
+index 9658e55358d92718fd7c58e9d6b7e3b55a86fe63..33fda500b9d925ddb0f3e048911f20cdc92513dc 100644
+--- a/src/models/qwen4_exp/dflash2.h
++++ b/src/models/qwen4_exp/dflash2.h
+@@ -69,6 +69,7 @@ struct DFlash2ContextCall {
+ // One proposal per row: the block [anchor, mask x K] at positions frontier .. frontier + K
+ // against the ring's committed context [frontier - window, frontier).
+ struct DFlash2ProposalCall {
++    std::uint32_t min_context = 0; // host-certified lower bound for every frontier in this graph
+     Tensor anchors;       // I32 [B]: each row's anchor token
+     Tensor frontiers;     // I32 [B]: the anchor's position
+     Tensor valid_columns; // I32 [B]: live block columns 1..W
+diff --git a/src/models/qwen4_exp/executor.cpp b/src/models/qwen4_exp/executor.cpp
+index 6d38a651983256e4e5ad87bf189506772df0d009..81f9cdc539c0d274179e4e6915ef94967cb0cbc7 100644
+--- a/src/models/qwen4_exp/executor.cpp
++++ b/src/models/qwen4_exp/executor.cpp
+@@ -1306,6 +1306,9 @@ struct Executor::Impl {
+     // The CUDA Graphs of one sequence's DFlash2 calls (dflash2_replay): a proposal per block
+     // width, a context call per run length.
+     std::array<PassGraphs, 17> dflash2_proposals, dflash2_contexts;
++    // Single-row Volta proposals with a full 2048-token ring select a different SWA kernel.
++    // A sequence may cross this boundary or restore a shorter prefix on the same executor.
++    std::array<PassGraphs, 7> dflash2_full_ring_proposals;
+     // The proposals of several sequences, by the sequences and the block width.
+     std::map<std::pair<std::size_t, std::int32_t>, PassGraphs> batch_proposals;
+     std::vector<float> draft_probabilities;
+@@ -1748,6 +1751,7 @@ struct Executor::Impl {
+         reset_chains(follow_graphs);
+         reset_chains(sampled_follow_graphs);
+         reset_chains(dflash2_proposals);
++        reset_chains(dflash2_full_ring_proposals);
+         reset_chains(dflash2_contexts);
+         for (auto& [key, shape] : batch_proposals) {
+             std::span<PassGraphs> one(&shape, 1);
+@@ -9073,7 +9077,19 @@ struct Executor::Impl {
+         dflash2_upload(io.anchors, 4 * r * 4);
+         const auto n  = static_cast<std::int32_t>(b);
+         const auto ki = static_cast<std::int32_t>(kk);
++        constexpr std::uint32_t window = 2048;
++        const auto& text               = model.config();
++        const auto& draft              = model.dflash2_config();
++        const bool full_ring =
++            options.dflash2 && !options.dspine && b == 1 && w <= 6 &&
++            drafting.front()->position >= window && device.size() == 1 &&
++            device.compute_capability() == 70 && text.hidden_size == 2048 &&
++            text.num_hidden_layers == 40 && text.num_experts == 256 &&
++            text.num_experts_per_tok == 8 && draft && draft->sliding_window == window &&
++            draft->dflash2 && draft->dflash2->causal && draft->attention.head_dim == 128 &&
++            draft->attention.num_attention_heads == 16 && draft->attention.num_key_value_heads == 2;
+         const DFlash2ProposalCall call{
++            .min_context   = full_ring ? window : 0,
+             .anchors       = Tensor(io.anchors, DType::I32, {n}),
+             .frontiers     = Tensor(io.frontiers, DType::I32, {n}),
+             .valid_columns = Tensor(io.valid, DType::I32, {n}),
+@@ -9089,7 +9105,9 @@ struct Executor::Impl {
+             .confidence    = Tensor(io.confidence, DType::FP32, {ki, n})};
+         const auto body = [&] { drafter->propose(call, *rank.workspace, rank.stream); };
+         if (b == 1) {
+-            dflash2_replay(dflash2_proposals.at(std::size_t(w)), body);
++            auto& shape = full_ring ? dflash2_full_ring_proposals.at(std::size_t(w))
++                                    : dflash2_proposals.at(std::size_t(w));
++            dflash2_replay(shape, body);
+         } else if (const auto batched = batch_proposals.find({b, w});
+                    batched != batch_proposals.end()) {
+             dflash2_replay(batched->second, body);
+diff --git a/src/models/qwen4_exp/model.cpp b/src/models/qwen4_exp/model.cpp
+index df118a91d1206e1d52b464f292a7b879296de8f3..ea3f1b5a00e217c9d7415a1ad9d1986b5e143d0f 100644
+--- a/src/models/qwen4_exp/model.cpp
++++ b/src/models/qwen4_exp/model.cpp
+@@ -25,6 +25,34 @@ namespace {
+ using qwen3_5::loading::Bindings;
+ using Shape = artifact::Shape;
+ 
++// Transpose just the code planes of a dedicated Q6 vocabulary head. Both SM70
++// projection routes read this layout with exactly the same accumulator order.
++void select_q6_head_panel(Bindings& bindings, WeightId id) {
++    const auto& head = bindings.at(id);
++    if (head.reference.residency != artifact::Residency::Device ||
++        head.reference.binding.parts.size() != 1 ||
++        std::any_of(head.uses.begin(), head.uses.end(), [](const auto& use) {
++            return use.policy != ops::LinearPolicy::A16Only || use.hadamard_signs ||
++                   use.input_columns;
++        })) {
++        return;
++    }
++    const auto& part    = head.reference.binding.parts.front();
++    const auto geometry = bindings.binder.geometry(part.object);
++    if (geometry.format != QType::Q6_G64_FP16 || geometry.layout != QuantLayout::RowSplit ||
++        geometry.shape != Shape{248320, 2048} || part.begin != 0 || part.end != geometry.elements) {
++        return;
++    }
++    // A tied token embedding or a second binding may have its own row-access contract.
++    for (const auto& parameter : bindings.weights) {
++        if (&parameter == &head) { continue; }
++        for (const auto& other : parameter.reference.binding.parts) {
++            if (other.object.index == part.object.index) { return; }
++        }
++    }
++    bindings.binder.panel_device(part.object);
++}
++
+ QType scalar_format(const TextConfig& c) { return c.fp32_direct ? QType::FP32 : QType::BF16; }
+ 
+ FrontendResources bind_resources(artifact::Binder& binder, const TextConfig& config,
+@@ -1705,6 +1733,12 @@ std::unique_ptr<Model> load_model(const artifact::Reader& reader, const LoadOpti
+         files.push_back(record.path ? options.artifact.parent_path() / *record.path
+                                     : options.artifact);
+     }
++    // Indexed drafts gather mentioned vocabulary rows from this same head as embeddings.
++    if (!options.proposal && device.size() == 1 && device.rank(0).compute_capability() == 70 &&
++        config.num_hidden_layers == 40 && config.num_experts == 256 &&
++        config.num_experts_per_tok == 8) {
++        select_q6_head_panel(b, weights.output_head);
++    }
+     auto pending         = std::move(b.weights);
+     auto materialization = std::move(binder).finish();
+     auto backing = artifact::materialize(
+diff --git a/src/ops/context_kv_materialize/materialize.cu b/src/ops/context_kv_materialize/materialize.cu
+index 44a898a77709d4454b40638a27f1e82a3ebf8abb..07356f5548242e245d90eb3cf2a2c4e82fd2a127 100644
+--- a/src/ops/context_kv_materialize/materialize.cu
++++ b/src/ops/context_kv_materialize/materialize.cu
+@@ -2,6 +2,9 @@
+ #include "core/device_launch.h"
+ #include "core/pdl.cuh"
+ #include "ops/common/device_limits.h"
++#include "ops/common/device_multiprocessors.h"
++#include "ops/common/device_tier.h"
++#include "ops/linear/sm70/sm70_q8_rows.cuh"
+ #include "ops/common/memory.cuh"
+ #include "ops/common/mma.cuh"
+ #include "ops/linear/common/route_table.h"
+@@ -378,6 +381,33 @@ struct ContextPrefixColumns {
+     }
+ };
+ 
++template <int Columns>
++__global__ void context_kv_volta_rows(const __nv_bfloat16* x, const int* positions,
++                                      const int* counts, const int* slots, DeviceLayers layers,
++                                      float* scratch, int width, int batch, int min_count,
++                                      int max_count) {
++    const int l = blockIdx.y / 2, row = blockIdx.x * 8 + threadIdx.x / 32;
++    const bool value  = blockIdx.y & 1;
++    const auto layer  = layers.layer[l];
++    const auto* codes = reinterpret_cast<const char4*>(value ? layer.value_codes : layer.key_codes);
++    const auto* scales =
++        reinterpret_cast<const __half*>(value ? layer.value_scales : layer.key_scales);
++    const int active = max_count * batch;
++    int physical[Columns];
++#pragma unroll
++    for (int t = 0; t < Columns; ++t) {
++        physical[t] = context_column(t < active ? t : 0, width, max_count);
++    }
++    float dot[Columns]{};
++    sm70::q8_rows_dot<Columns, 5120>(
++        codes, scales, x, row, [&](int t) { return physical[t]; }, dot);
++    if ((threadIdx.x & 31) != 0) { return; }
++    const MaterializeProjectionEpilogue epilogue{layer, positions, counts,    slots,     scratch, l,
++                                                 width, batch,     min_count, max_count, value};
++#pragma unroll
++    for (int t = 0; t < Columns; ++t) { epilogue.store(row, t, dot[t]); }
++}
++
+ template <int Columns, int KWarps = 8>
+ using GroupedSchedule = Q8KSplitSchedule<KWarps, Columns, 1, Q8KSplitScaleAccess::Shared>;
+ 
+@@ -503,6 +533,31 @@ void context_kv_materialize_launch(
+     const DeviceLayers device_layers = make_device_layers(layers);
+     using Route                      = ContextKVMaterializeRoute;
+     const bool post                  = with_shape_set([&]<bool TuringShapes>() {
++        if constexpr (kBuildVolta) {
++            const int active = envelope.max_count * context.ne[2];
++            if (active <= 8 && current_device_compute_capability(0) == 70) {
++                const auto launch = [&]<int Columns>() {
++                    context_kv_volta_rows<Columns><<<dim3(1024 / 8, 2 * kLayers), 256, 0, stream>>>(
++                        static_cast<const __nv_bfloat16*>(context.data),
++                        static_cast<const int*>(positions.data),
++                        static_cast<const int*>(counts.data),
++                        static_cast<const int*>(state_slots.data), device_layers,
++                        static_cast<float*>(key_scratch.data), context.ne[1], context.ne[2],
++                        envelope.min_count, envelope.max_count);
++                };
++                if (active == 1) {
++                    launch.template operator()<1>();
++                } else if (active == 2) {
++                    launch.template operator()<2>();
++                } else if (active <= 4) {
++                    launch.template operator()<4>();
++                } else {
++                    launch.template operator()<8>();
++                }
++                CUDA_CHECK(cudaGetLastError());
++                return true;
++            }
++        }
+         switch (route) {
+         case Route::KSplit16:
+             launch_grouped<16>(context, positions, counts, state_slots, device_layers, envelope,
+diff --git a/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_kernels.h b/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_kernels.h
+index bc77052d5c1de74e134f1df51c395bdf482b8ab0..cffaa48f2ef5e106f8a55ec848714892117f0b6f 100644
+--- a/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_kernels.h
++++ b/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_kernels.h
+@@ -7,7 +7,10 @@
+ 
+ namespace ninfer::ops::detail {
+ 
+-enum class Q8DynamicConvAddSchedule { TiledMma, MmaK128 };
++enum class Q8DynamicConvAddSchedule { TiledMma, MmaK128, VoltaRows };
++
++void project_volta_q8_conv_rows(const Tensor& x, const Weight& w, Tensor& projected,
++                                cudaStream_t stream);
+ 
+ void q8_dynamic_grouped_conv_add_materialized_launch(Q8DynamicConvAddSchedule schedule,
+                                                      const Tensor& x, const Weight& weight,
+diff --git a/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_plan.cpp b/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_plan.cpp
+index 43ab9198b41856c25b98e2a60459a30d8084dd77..138659b9222ebf8c0e3f0109e9e3bbed757b17f1 100644
+--- a/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_plan.cpp
++++ b/src/ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_plan.cpp
+@@ -1,6 +1,7 @@
+ #include "core/weight.h"
+ #include "ninfer/ops/linear.h"
+ #include "ops/common/device_tier.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_plan.h"
+ #include "ops/dynamic_grouped_conv/q8/q8_dynamic_grouped_conv_add_kernels.h"
+ #include <stdexcept>
+@@ -19,7 +20,10 @@ Plan resolve_plan(int input_rows, int width, int batch) {
+         throw std::invalid_argument("linear dynamic grouped conv add: invalid W/B profile");
+     const int columns = width * batch;
+     using S           = Q8DynamicConvAddSchedule;
+-    const S schedule  = columns <= (current_device_pascal() ? 80 : 88) ? S::TiledMma : S::MmaK128;
++    const S schedule  = (kBuildVolta && columns <= 8 && current_device_compute_capability(0) == 70)
++                            ? S::VoltaRows
++                        : columns <= (current_device_pascal() ? 80 : 88) ? S::TiledMma
++                                                                         : S::MmaK128;
+     return {schedule, static_cast<std::size_t>(5120) * columns * sizeof(std::uint16_t)};
+ }
+ } // namespace
+@@ -36,6 +40,8 @@ std::size_t q8_linear_dynamic_grouped_conv_add_workspace_capacity_bytes(
+ 
+ const char* q8_linear_dynamic_grouped_conv_add_route_name(int input_rows, int width, int batch) {
+     switch (resolve_plan(input_rows, width, batch).schedule) {
++    case Q8DynamicConvAddSchedule::VoltaRows:
++        return "dynamic_grouped_conv_add.q8.volta_rows.materialized_bf16";
+     case Q8DynamicConvAddSchedule::TiledMma:
+         return "dynamic_grouped_conv_add.q8.tiled_mma.materialized_bf16";
+     case Q8DynamicConvAddSchedule::MmaK128:
+@@ -52,6 +58,13 @@ void q8_linear_dynamic_grouped_conv_add_dispatch(const Tensor& x, const Weight&
+     auto scope               = workspace.scope();
+     const DeviceSpan storage = workspace.alloc_bytes(plan.workspace_bytes);
+     Tensor projected(storage.data, DType::BF16, {5120, x.ne[1], x.ne[2]});
++    if constexpr (kBuildVolta) {
++        if (plan.schedule == Q8DynamicConvAddSchedule::VoltaRows) {
++            project_volta_q8_conv_rows(x, weight, projected, stream);
++            dynamic_grouped_conv_finish_launch(projected, base, delta, residual, x.ne[1], stream);
++            return;
++        }
++    }
+     q8_dynamic_grouped_conv_add_materialized_launch(plan.schedule, x, weight, base, delta, residual,
+                                                     projected, stream);
+ }
+diff --git a/src/ops/linear/sm70/sm70_narrow_rows.cu b/src/ops/linear/sm70/sm70_narrow_rows.cu
+index 91a86eb3303e32f138c00c5b010d8b7762e16680..6a0bb4e6a547237fa0a30d00c478d99f7b254f6a 100644
+--- a/src/ops/linear/sm70/sm70_narrow_rows.cu
++++ b/src/ops/linear/sm70/sm70_narrow_rows.cu
+@@ -2,8 +2,12 @@
+ #include "core/qtype.h"
+ #include "ops/common/device_multiprocessors.h"
+ #include "ops/common/warp.cuh"
++#include "ops/common/score_id_order.cuh"
++#include "ops/linear_topk/linear_topk_launch.h"
+ #include "ops/linear/sm70/sm70_epilogue.cuh"
+ #include "ops/linear/sm70/sm70_small.h"
++#include "ops/linear/sm70/sm70_q4_topk.cuh"
++#include "ops/linear/sm70/sm70_q8_rows.cuh"
+ 
+ namespace ninfer::ops::detail::sm70 {
+ namespace {
+@@ -40,49 +44,57 @@ __global__ void q8_row_projection(const char4* weights, const __half* scales,
+                                   const __nv_bfloat16* x, DestinationEpilogue output) {
+     const int lane = threadIdx.x & 31, row = int(blockIdx.x) * 8 + (threadIdx.x >> 5);
+     float dot[Tokens]{};
+-#pragma unroll 2
+-    for (int v = lane; v < k / 4; v += 32) {
+-        const char4 w = __ldg(weights + row * (k / 4) + v);
+-        const float scale = __half2float(__ldg(scales + row * (k / 32) + v / 8));
+-        const float4 decoded = make_float4(w.x * scale, w.y * scale, w.z * scale, w.w * scale);
++    q8_rows_dot<Tokens, k>(weights, scales, x, row, [](int t) { return t; }, dot);
++    if (lane == 0) {
+ #pragma unroll
+-        for (int t = 0; t < Tokens; ++t) {
+-            const uint2 x4 = __ldg(reinterpret_cast<const uint2*>(x + t * k) + v);
+-            const auto* values = reinterpret_cast<const __nv_bfloat16*>(&x4);
+-            dot[t] = fmaf(__bfloat162float(values[0]), decoded.x, dot[t]);
+-            dot[t] = fmaf(__bfloat162float(values[1]), decoded.y, dot[t]);
+-            dot[t] = fmaf(__bfloat162float(values[2]), decoded.z, dot[t]);
+-            dot[t] = fmaf(__bfloat162float(values[3]), decoded.w, dot[t]);
+-        }
+-    }
+-#pragma unroll
+-    for (int t = 0; t < Tokens; ++t) {
+-        const float sum = warp_reduce_sum(dot[t]);
+-        if (lane == 0) { output(row, t, sum); }
++        for (int t = 0; t < Tokens; ++t) { output(row, t, dot[t]); }
+     }
+ }
+ 
+ // The indexed 27B proposal head uses signed Q4 group-64 rows. Each thread
+ // reads eight weights and their aligned BF16 activations, sharing a group scale.
++template <int Columns, class Output>
+ __global__ void q4_proposal_head(const unsigned* weights, const __half* scales,
+-                                 const __nv_bfloat16* x, DestinationEpilogue output) {
++                                 const __nv_bfloat16* x, Output output) {
+     constexpr int k = 5120;
+     const int lane = threadIdx.x & 31, row = int(blockIdx.x) * 8 + (threadIdx.x >> 5);
+-    float sum = 0;
++    float sum[Columns]{};
+     for (int v = lane; v < k / 8; v += 32) {
+         const unsigned packed = __ldg(weights + row * (k / 8) + v);
+         const float scale = __half2float(__ldg(scales + row * (k / 64) + v / 8));
+-        const uint4 x8 = __ldg(reinterpret_cast<const uint4*>(x) + v);
++        float weight[8];
+ #pragma unroll
+         for (unsigned j = 0; j < 8; ++j) {
+             const int code = static_cast<int>(packed << (28 - 4 * j)) >> 28;
+-            sum = fmaf(__bfloat162float(reinterpret_cast<const __nv_bfloat16*>(&x8)[j]),
+-                       float(code) * scale, sum);
++            weight[j]      = float(code) * scale;
++        }
++#pragma unroll
++        for (int t = 0; t < Columns; ++t) {
++            const uint4 x8 = __ldg(reinterpret_cast<const uint4*>(x + t * k) + v);
++#pragma unroll
++            for (int j = 0; j < 8; ++j) {
++                sum[t] = fmaf(__bfloat162float(reinterpret_cast<const __nv_bfloat16*>(&x8)[j]),
++                              weight[j], sum[t]);
++            }
+         }
+     }
+-    sum = warp_reduce_sum(sum);
+-    if (lane == 0) { output(row, 0, sum); }
++#pragma unroll
++    for (int t = 0; t < Columns; ++t) {
++        const float value = warp_reduce_sum(sum[t]);
++        if (lane == 0) { output(row, t, value); }
++    }
+ }
++
++struct MappedTopK {
++    std::uint64_t* keys;
++    const std::int32_t* ids;
++
++    __device__ void operator()(int row, int column, float score) const {
++        // The public reducer groups sixteen rows and accepts unsorted keys.
++        keys[std::size_t(column) * kLinearTopKOptimizedRows + row] =
++            score_id_order_key(score, ids[row]);
++    }
++};
+ } // namespace
+ 
+ bool small_row_projection(const Activation& x, const Weight& w, std::span<const Destination> dest,
+@@ -97,13 +109,16 @@ bool small_row_projection(const Activation& x, const Weight& w, std::span<const
+                            w.scale_dtype == DType::FP16 && w.padded_shape[1] == x.k;
+     const bool q8 = row_split && w.qtype == QType::Q8_G32_FP16;
+     const bool qwen4_q8 = q8 && q8_shape;
++    const bool draft_q8 = q8 && ((x.k == 25600 && w.n == 5120) || (x.k == 5120 && w.n == 6144)) &&
++                          (reinterpret_cast<std::uintptr_t>(x.bf16) % alignof(uint2)) == 0 &&
++                          (reinterpret_cast<std::uintptr_t>(w.qdata) % alignof(char4)) == 0;
+     const bool draft_head = row_split && x.tokens == 1 && w.qtype == QType::Q4_G64_FP16 &&
+                       w.n == 131072 && x.k == 5120;
+     const bool mtp_q8 = q8 && x.tokens == 1 &&
+                      ((x.k == 5120 && (w.n == 14336 || w.n == 34816)) ||
+                       (w.n == 5120 && (x.k == 6144 || x.k == 10240 || x.k == 17408)));
+-    if ((!bf16_control && !qwen4_q8 && !draft_head && !mtp_q8) ||
+-        dest.empty() || dest.size() > kMaxDestinations) {
++    if ((!bf16_control && !qwen4_q8 && !draft_q8 && !draft_head && !mtp_q8) || dest.empty() ||
++        dest.size() > kMaxDestinations) {
+         return false;
+     }
+     if (current_device_compute_capability(0) != 70) { return false; }
+@@ -115,8 +130,9 @@ bool small_row_projection(const Activation& x, const Weight& w, std::span<const
+             static_cast<const char4*>(w.qdata), static_cast<const __half*>(w.scales), x.bf16, out);
+     };
+     if (draft_head) {
+-        q4_proposal_head<<<w.n / 8, 256, 0, stream>>>(static_cast<const unsigned*>(w.qdata),
+-            static_cast<const __half*>(w.scales), x.bf16, out);
++        q4_proposal_head<1><<<w.n / 8, 256, 0, stream>>>(static_cast<const unsigned*>(w.qdata),
++                                                         static_cast<const __half*>(w.scales),
++                                                         x.bf16, out);
+     } else if (mtp_q8) {
+         switch (x.k) {
+         case 5120: launch_q8.template operator()<1, 5120>(); break;
+@@ -140,10 +156,109 @@ bool small_row_projection(const Activation& x, const Weight& w, std::span<const
+             case 8: launch_q8.template operator()<8, K>(); break;
+             }
+         };
+-        if (x.k == 2048) { launch.template operator()<2048>(); }
+-        else { launch.template operator()<4096>(); }
++        if (x.k == 2048) { launch.template operator()<2048>();
++        } else if (x.k == 4096) {
++            launch.template operator()<4096>();
++        } else if (x.k == 5120) {
++            launch.template operator()<5120>();
++        } else {
++            launch.template operator()<25600>();
++        }
+     }
+     CUDA_CHECK(cudaGetLastError());
+     return true;
+ }
+ } // namespace ninfer::ops::detail::sm70
++
++namespace ninfer::ops::detail {
++bool linear_topk_volta_q4(const Tensor& hidden, const Weight& head, const Tensor& mapped,
++                          LinearTopKWorkspace& ws, cudaStream_t stream) {
++    const int t = hidden.ne[1];
++    if (t < 1 || t > 8 || ws.rows_per_producer != kLinearTopKDirectRows ||
++        current_device_compute_capability(0) != 70) {
++        return false;
++    }
++    // The caller has validated the row-split Q4 shape, scales, layout and map.
++    if (sm70::launch_quad_topk(hidden, head, mapped, ws, stream)) { return true; }
++    const sm70::MappedTopK out{static_cast<std::uint64_t*>(ws.partial_keys.data),
++                               static_cast<const std::int32_t*>(mapped.data)};
++    const auto launch = [&]<int Columns>() {
++        sm70::q4_proposal_head<Columns><<<head.n / 8, 256, 0, stream>>>(
++            static_cast<const unsigned*>(head.qdata), static_cast<const __half*>(head.scales),
++            static_cast<const __nv_bfloat16*>(hidden.data), out);
++    };
++    switch (t) {
++    case 1:
++        launch.template operator()<1>();
++        break;
++    case 2:
++        launch.template operator()<2>();
++        break;
++    case 3:
++        launch.template operator()<3>();
++        break;
++    case 4:
++        launch.template operator()<4>();
++        break;
++    case 5:
++        launch.template operator()<5>();
++        break;
++    case 6:
++        launch.template operator()<6>();
++        break;
++    case 7:
++        launch.template operator()<7>();
++        break;
++    case 8:
++        launch.template operator()<8>();
++        break;
++    }
++    CUDA_CHECK(cudaGetLastError());
++    return true;
++}
++} // namespace ninfer::ops::detail
++
++namespace ninfer::ops::detail {
++void project_volta_q8_conv_rows(const Tensor& x, const Weight& w, Tensor& projected,
++                                cudaStream_t stream) {
++    sm70::DestinationEpilogue out;
++    out.count         = 1;
++    out.set[0]        = {static_cast<__nv_bfloat16*>(projected.data), w.n, 0, 0, w.n, false};
++    const auto launch = [&]<int Columns, int K>() {
++        sm70::q8_row_projection<Columns, K><<<w.n / 8, 256, 0, stream>>>(
++            static_cast<const char4*>(w.qdata), static_cast<const __half*>(w.scales),
++            static_cast<const __nv_bfloat16*>(x.data), out);
++    };
++    const auto launch_width = [&]<int K>() {
++        switch (x.ne[1] * x.ne[2]) {
++        case 2:
++            launch.template operator()<2, K>();
++            break;
++        case 3:
++            launch.template operator()<3, K>();
++            break;
++        case 4:
++            launch.template operator()<4, K>();
++            break;
++        case 5:
++            launch.template operator()<5, K>();
++            break;
++        case 6:
++            launch.template operator()<6, K>();
++            break;
++        case 7:
++            launch.template operator()<7, K>();
++            break;
++        case 8:
++            launch.template operator()<8, K>();
++            break;
++        }
++    };
++    if (w.k == 4096) {
++        launch_width.template operator()<4096>();
++    } else {
++        launch_width.template operator()<17408>();
++    }
++    CUDA_CHECK(cudaGetLastError());
++}
++} // namespace ninfer::ops::detail
+diff --git a/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh b/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
+index 824a4928321e350e45a8f3dc874af8994ea89460..ce00cfe52abc60297b073f939d2ecd091b03f5a1 100644
+--- a/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
++++ b/src/ops/linear/sm70/sm70_nvfp4_qpn.cuh
+@@ -14,6 +14,13 @@ namespace {
+ 
+ constexpr int kQpnColumns = 8;
+ 
++// Each uint4 holds eight consecutive K values for one token. All narrow
++// projections share this fixed physical column stride, including padded columns.
++__device__ __forceinline__ int qpn_activation_index(int fragment, int token) {
++    return fragment * kQpnColumns + token;
++}
++
++
+ constexpr int kQpnOmitted = 32;
+ 
+ struct QpnCorrections {
+@@ -25,24 +32,38 @@ struct QpnCorrections {
+     __device__ float dot_scale() const { return __int_as_float((135 - (metadata >> 8)) << 23); }
+ };
+ 
+-// One block writes a token's column of [K/16, 2, 8] uint4 activation fragments.
++// One block writes one column of the fixed [K/8, 8] activation fragment plane.
+ // Record rare values that cannot be represented in FP16. An unrepresentable
+ // value never enters HMMA, so it cannot contaminate the other output columns.
+-template<bool WritePlane>
+-__device__ __forceinline__ void qpn_prepare_row(const __nv_bfloat16* input, int k, int tokens, int t,
+-                                               uint4* plane, QpnCorrections* corrections) {
++template <bool WritePlane, int Loads = 0, int Threads = 0>
++__device__ __forceinline__ void qpn_prepare_row(const __nv_bfloat16* input, int k, int tokens,
++                                                int t, uint4* plane, QpnCorrections* corrections) {
++    static_assert((Loads == 0) == (Threads == 0));
++    uint4 retained[Loads > 0 ? Loads : 1];
++    const int stride = Threads > 0 ? Threads : int(blockDim.x);
++    const int loads  = Loads > 0 ? Loads : (k / 8 + stride - 1) / stride;
+     __shared__ unsigned largest;
+     __shared__ int omitted;
+     if (threadIdx.x == 0) { omitted = 0; largest = 0; }
+     __syncthreads();
+     const auto* source = reinterpret_cast<const uint4*>(input) + std::int64_t(t < tokens ? t : 0) * (k / 8);
+-    unsigned magnitude = 0;
++    unsigned magnitude = 0, smallest = 0x7fffu;
+     if (t < tokens) {
+-        for (int v = threadIdx.x; v < k / 8; v += blockDim.x) {
++#pragma unroll
++        for (int i = 0; i < loads; ++i) {
++            const int v = int(threadIdx.x) + i * stride;
++            if (v >= k / 8) { break; }
+             const uint4 raw = __ldg(source + v);
++            if constexpr (Loads > 0) { retained[i] = raw; }
+             const auto* b = reinterpret_cast<const std::uint16_t*>(&raw);
+ #pragma unroll
+-            for (int i = 0; i < 8; ++i) { magnitude = max(magnitude, b[i] & 0x7fffu); }
++            for (int j = 0; j < 8; ++j) {
++                const unsigned abs_bits = b[j] & 0x7fffu;
++                magnitude               = max(magnitude, abs_bits);
++                if constexpr (WritePlane) {
++                    if (abs_bits) { smallest = min(smallest, abs_bits); }
++                }
++            }
+         }
+     }
+ #pragma unroll
+@@ -57,17 +78,28 @@ __device__ __forceinline__ void qpn_prepare_row(const __nv_bfloat16* input, int
+     const bool replay = largest >= 0x4780u;
+     const int shift = min(120, max(0, 141 - int(largest >> 7)));
+     const float scale = __int_as_float((127 + shift) << 23);
+-    for (int v = threadIdx.x; v < k / 8; v += blockDim.x) {
++    // At exponent -17 or above even a BF16 mantissa's low bit is at least
++    // the FP16 subnormal quantum (2^-24). The row maximum bounds the upper end.
++    const bool exact = WritePlane && int(smallest >> 7) + shift >= 110;
++#pragma unroll
++    for (int i = 0; i < loads; ++i) {
++        const int v = int(threadIdx.x) + i * stride;
++        if (v >= k / 8) { break; }
+         uint4 output{};
+         if (t < tokens && !replay) {
+-            const uint4 raw = __ldg(source + v);
++            uint4 raw;
++            if constexpr (Loads > 0) {
++                raw = retained[i];
++            } else {
++                raw = __ldg(source + v);
++            }
+             const auto* x = reinterpret_cast<const __nv_bfloat16*>(&raw);
+             auto* h = reinterpret_cast<__half*>(&output);
+ #pragma unroll
+             for (int i = 0; i < 8; ++i) {
+                 const float scaled = __bfloat162float(x[i]) * scale;
+                 const auto rounded = __float2half_rn(scaled);
+-                if (scaled == __half2float(rounded)) {
++                if (exact || scaled == __half2float(rounded)) {
+                     h[i] = rounded;
+                 } else {
+                     const int pos = atomicAdd(&omitted, 1);
+@@ -75,7 +107,7 @@ __device__ __forceinline__ void qpn_prepare_row(const __nv_bfloat16* input, int
+                 }
+             }
+         }
+-        if constexpr (WritePlane) { plane[v * kQpnColumns + t] = output; }
++        if constexpr (WritePlane) { plane[qpn_activation_index(v, t)] = output; }
+     }
+     __syncthreads();
+     if (threadIdx.x == 0) {
+@@ -95,9 +127,24 @@ __device__ __forceinline__ void qpn_prepare_row(const __nv_bfloat16* input, int
+     }
+ }
+ 
+-__global__ void qpn_prepare_kernel(const __nv_bfloat16* input, int k, int tokens,
+-                                   uint4* plane, QpnCorrections* corrections) {
+-    qpn_prepare_row<true>(input, k, tokens, blockIdx.x, plane, corrections);
++template <int K = 0, int Threads = 128>
++__global__ __launch_bounds__(Threads) void qpn_prepare_kernel(const __nv_bfloat16* input, int k,
++                                                              int tokens, uint4* plane,
++                                                              QpnCorrections* corrections) {
++    if (blockIdx.x >= tokens) {
++        // The projector reads a complete quad pair even when fewer than eight columns are live.
++        for (int v = threadIdx.x; v < k / 8; v += Threads) {
++            plane[qpn_activation_index(v, blockIdx.x)] = uint4{};
++        }
++        if (threadIdx.x == 0) { corrections[blockIdx.x].metadata = 120 << 8; }
++        return;
++    }
++    if constexpr (K > 0) {
++        qpn_prepare_row<true, (K / 8 + Threads - 1) / Threads, Threads>(
++            input, K, tokens, blockIdx.x, plane, corrections);
++    } else {
++        qpn_prepare_row<true>(input, k, tokens, blockIdx.x, plane, corrections);
++    }
+ }
+ 
+ // E4M3 times 64 and E2M1 times 2^-14 both fit in FP16. Their product is the
+@@ -243,9 +290,8 @@ void qpn_projection_kernel(W w, const uint4* plane, const __nv_bfloat16* x,
+         }
+         corrections = info;
+     }
+-    const auto read_activation = [&](int index) {
++    const auto read_activation = [&](int v, int t) {
+         if constexpr (InBlock) {
+-            const int t = index % kQpnColumns, v = index / kQpnColumns;
+             uint4 out{};
+             if (t >= tokens || corrections[t].count() > kQpnOmitted) { return out; }
+             const float scale = __int_as_float((127 + (corrections[t].metadata >> 8)) << 23);
+@@ -259,7 +305,9 @@ void qpn_projection_kernel(W w, const uint4* plane, const __nv_bfloat16* x,
+                 if (scaled == __half2float(rounded)) { h[i] = rounded; }
+             }
+             return out;
+-        } else { return __ldg(plane + index); }
++        } else {
++            return __ldg(plane + qpn_activation_index(v, t));
++        }
+     };
+     const int lane = threadIdx.x & 31, warp = threadIdx.x / 32;
+     const int qp = (lane >> 2) & 3;
+@@ -275,8 +323,8 @@ void qpn_projection_kernel(W w, const uint4* plane, const __nv_bfloat16* x,
+ 
+     auto consume = [&](int group, uint2 bytes, std::uint8_t scale) {
+         const __half2 s = qpn_scale(scale);
+-        const uint4 a0 = read_activation(group * 16 + r);
+-        const uint4 a1 = read_activation(group * 16 + r + 8);
++        const uint4 a0  = read_activation(2 * group, r);
++        const uint4 a1  = read_activation(2 * group + 1, r);
+         hmma884(acc, a0.x, a0.y, qpn_weight_pair<0>(bytes.x, s), qpn_weight_pair<1>(bytes.x, s));
+         hmma884(acc, a0.z, a0.w, qpn_weight_pair<2>(bytes.x, s), qpn_weight_pair<3>(bytes.x, s));
+         hmma884(acc, a1.x, a1.y, qpn_weight_pair<0>(bytes.y, s), qpn_weight_pair<1>(bytes.y, s));
+@@ -285,8 +333,8 @@ void qpn_projection_kernel(W w, const uint4* plane, const __nv_bfloat16* x,
+     if constexpr (std::is_same_v<W, QpnFp8Weight>) {
+         const auto* fp8 = w.fragments + volta_qpn_fragment(row, 0, k);
+         auto consume_fp8 = [&](int group, uint4 words) {
+-            const uint4 a0 = read_activation(group * 16 + r);
+-            const uint4 a1 = read_activation(group * 16 + r + 8);
++            const uint4 a0          = read_activation(2 * group, r);
++            const uint4 a1          = read_activation(2 * group + 1, r);
+             const unsigned bytes[4] = {words.x, words.y, words.z, words.w};
+             const unsigned* av0 = reinterpret_cast<const unsigned*>(&a0);
+             const unsigned* av1 = reinterpret_cast<const unsigned*>(&a1);
+diff --git a/src/ops/linear/sm70/sm70_preferred_workspace.h b/src/ops/linear/sm70/sm70_preferred_workspace.h
+index 5d4e4719492b2dd3a99a2c393e19fef9c6ffa71d..c692ccf2d905ec9af261266149e0f4b73ac461b6 100644
+--- a/src/ops/linear/sm70/sm70_preferred_workspace.h
++++ b/src/ops/linear/sm70/sm70_preferred_workspace.h
+@@ -1,7 +1,9 @@
+ #pragma once
+ 
+ #include "ninfer/ops/linear_policy.h"
++#include "ninfer/ops/linear_swiglu.h"
+ #include "ops/linear/sm70/sm70_small.h"
++#include "ops/linear/sm70/sm70_q8_swiglu.h"
+ 
+ #include <algorithm>
+ 
+@@ -15,8 +17,12 @@ using WorkspaceQuery = std::size_t (*)(QType, std::int32_t, std::int32_t, Linear
+ inline std::size_t preferred_workspace(WorkspaceQuery query, const Weight& w, LinearPolicy policy,
+                                        std::int32_t first, std::int32_t last) {
+     const auto minimum = query(w.qtype, w.n, w.k, policy, first, last);
+-    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w)) && first <= kSmallDirectTokens &&
+-        policy != LinearPolicy::AllowNvfp4Int8 && small_takes(first)) {
++    const bool q8_gate =
++        query == static_cast<WorkspaceQuery>(linear_swiglu_workspace_capacity_bytes) &&
++        policy == LinearPolicy::A16Only && q8_dflash2_swiglu_panel(w);
++    if ((w.layout == QuantLayout::VoltaQpn || qpn_dense_fp8(w) || q8_gate) &&
++        first <= kSmallDirectTokens && policy != LinearPolicy::AllowNvfp4Int8 &&
++        small_takes(first)) {
+         return std::max(minimum, qpn_workspace_bytes(w.k));
+     }
+     return minimum;
+diff --git a/src/ops/linear/sm70/sm70_q4_topk.cuh b/src/ops/linear/sm70/sm70_q4_topk.cuh
+new file mode 100644
+index 0000000000000000000000000000000000000000..0913914908ee665e9495fdf54bd8a260cfc50ea3
+--- /dev/null
++++ b/src/ops/linear/sm70/sm70_q4_topk.cuh
+@@ -0,0 +1,125 @@
++#pragma once
++
++// Adapted from drcain1/ninfer-volta's V100 Q4 mapped TopK. A quad pair
++// projects eight normalized activations onto eight signed group-64 rows.
++#include "ops/common/score_id_order.cuh"
++#include "ops/linear/sm70/sm70_nvfp4_qpn.cuh"
++#include "ops/linear_topk/linear_topk_workspace.h"
++
++namespace ninfer::ops::detail::sm70 {
++namespace {
++struct TopKQ4 {
++    const uint4* code;
++    const __half* scale;
++};
++
++__device__ __forceinline__ float qpn_weight_at(TopKQ4 weight, int row, int col, int k) {
++    const auto* bytes   = reinterpret_cast<const unsigned char*>(weight.code) + row * (k / 2);
++    const unsigned code = (bytes[col >> 1] >> (4 * (col & 1))) & 15U;
++    return float(int(code ^ 8U) - 8) * __half2float(weight.scale[row * (k / 64) + col / 64]);
++}
++
++__device__ __forceinline__ std::uint64_t topk_sort32(std::uint64_t key, int lane) {
++#pragma unroll
++    for (int size = 2; size <= 32; size *= 2) {
++#pragma unroll
++        for (int step = size / 2; step > 0; step /= 2) {
++            const auto other = __shfl_xor_sync(0xffffffffu, key, step);
++            const bool high  = ((lane & size) == 0) == ((lane & step) == 0);
++            key              = high ? max(key, other) : min(key, other);
++        }
++    }
++    return key;
++}
++
++__global__ __launch_bounds__(128, 4) void q4_quad_topk(TopKQ4 weight, const uint4* plane,
++                                                       const QpnCorrections* info,
++                                                       const __nv_bfloat16* original,
++                                                       const std::int32_t* ids, std::uint64_t* keys,
++                                                       int tokens) {
++    constexpr int k = 5120, groups = k / 64, warps = 4;
++    __shared__ float partial[warps][8][32];
++    const int lane = threadIdx.x & 31, warp = threadIdx.x / 32;
++    const int qp = (lane >> 2) & 3, r = (lane & 3) + ((lane >> 4) * 4);
++    const int base = int(blockIdx.x) * 32, row = base + qp * 8 + r;
++    const auto bias = __float2half2_rn(1032.f);
++    float accum[8]{};
++    for (int g = warp * (groups / warps); g < (warp + 1) * (groups / warps); ++g) {
++        const int group     = row * groups + g;
++        const uint4 code[2] = {__ldg(weight.code + 2 * group), __ldg(weight.code + 2 * group + 1)};
++        const float scale   = __half2float(__ldg(weight.scale + group));
++        float dot[8]{};
++#pragma unroll
++        for (int word = 0; word < 8; ++word) {
++            const unsigned packed = reinterpret_cast<const unsigned*>(code)[word] ^ 0x88888888U;
++            unsigned b[4];
++#pragma unroll
++            for (int j = 0; j < 4; ++j) {
++                const unsigned byte = packed >> (8 * j);
++                b[j]                = unbias(kMagic | (byte & 15U) | ((byte & 240U) << 12), bias);
++            }
++            const uint4 a = __ldg(plane + qpn_activation_index(g * 8 + word, r));
++            hmma884(dot, a.x, a.y, b[0], b[1]);
++            hmma884(dot, a.z, a.w, b[2], b[3]);
++        }
++        // Scaling the integer group sum in FP32 avoids any FP16 rounding,
++        // underflow or overflow when the stored scale multiplies a signed code.
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            const int cl    = (i & 5) | (lane & 2);
++            const int owner = (lane & 12) | (cl & 3) | ((cl & 4) << 2);
++            accum[i]        = fmaf(dot[i], __shfl_sync(0xffffffffu, scale, owner), accum[i]);
++        }
++    }
++#pragma unroll
++    for (int i = 0; i < 8; ++i) {
++        const int token                   = (i & 2) | ((lane & 16) >> 2) | (lane & 1);
++        const int cl                      = (i & 5) | (lane & 2);
++        partial[warp][token][qp * 8 + cl] = accum[i];
++    }
++    __syncthreads();
++    const int output = base + lane, id = __ldg(ids + output);
++    for (int t = warp; t < tokens; t += warps) {
++        float sum = 0;
++#pragma unroll
++        for (int w = 0; w < warps; ++w) { sum += partial[w][t][lane]; }
++        const auto& meta = info[t];
++        sum *= __int_as_float((127 - (meta.metadata >> 8)) << 23);
++        if (meta.count() || !isfinite(sum)) {
++            sum = qpn_correct(sum, weight, output, k, original + t * k, meta);
++        }
++        const auto sorted = topk_sort32(score_id_order_key(sum, id), lane);
++        if (lane < kLinearTopK) {
++            keys[(std::size_t(t) * gridDim.x + blockIdx.x) * kLinearTopK + lane] = sorted;
++        }
++    }
++}
++
++bool launch_quad_topk(const Tensor& hidden, const Weight& head, const Tensor& ids,
++                      LinearTopKWorkspace& ws, cudaStream_t stream) {
++    constexpr int k                   = 5120;
++    constexpr std::size_t plane_bytes = 8 * k * sizeof(__half);
++    // The row reduction is faster through four columns on SM70.
++    if (hidden.ne[1] < 5 || hidden.ne[1] > 8 ||
++        ws.group_keys.bytes() < plane_bytes + 8 * sizeof(QpnCorrections)) {
++        return false;
++    }
++    auto* plane = static_cast<uint4*>(ws.group_keys.data);
++    auto* info =
++        reinterpret_cast<QpnCorrections*>(reinterpret_cast<std::byte*>(plane) + plane_bytes);
++    const auto* input = static_cast<const __nv_bfloat16*>(hidden.data);
++    qpn_prepare_kernel<5120, 128><<<8, 128, 0, stream>>>(input, k, hidden.ne[1], plane, info);
++    CUDA_CHECK(cudaGetLastError());
++    ws.rows_per_producer = 32;
++    ws.producer_groups   = head.n / ws.rows_per_producer;
++    ws.merge_groups      = div_up(ws.producer_groups, kLinearTopKMergeFanIn);
++    ws.secondary_groups  = div_up(ws.merge_groups, kLinearTopKMergeFanIn);
++    q4_quad_topk<<<ws.producer_groups, 128, 0, stream>>>(
++        {static_cast<const uint4*>(head.qdata), static_cast<const __half*>(head.scales)}, plane,
++        info, input, static_cast<const std::int32_t*>(ids.data),
++        static_cast<std::uint64_t*>(ws.partial_keys.data), hidden.ne[1]);
++    CUDA_CHECK(cudaGetLastError());
++    return true;
++}
++} // namespace
++} // namespace ninfer::ops::detail::sm70
+diff --git a/src/ops/linear/sm70/sm70_q8_rows.cuh b/src/ops/linear/sm70/sm70_q8_rows.cuh
+new file mode 100644
+index 0000000000000000000000000000000000000000..dc591110941e9f51b2090208859fa96cd13d5a7b
+--- /dev/null
++++ b/src/ops/linear/sm70/sm70_q8_rows.cuh
+@@ -0,0 +1,35 @@
++#pragma once
++
++#include "ops/common/warp.cuh"
++#include <cuda_bf16.h>
++#include <cuda_fp16.h>
++
++namespace ninfer::ops::detail::sm70 {
++
++// One warp per Q8 group-32 row. The physical input columns can be compact
++// or can skip unused positions between batched context envelopes.
++template <int Tokens, int K, class Map>
++__device__ __forceinline__ void q8_rows_dot(const char4* weights, const __half* scales,
++                                            const __nv_bfloat16* x, int row, Map map,
++                                            float (&dot)[Tokens]) {
++    const int lane = threadIdx.x & 31;
++#pragma unroll 2
++    for (int v = lane; v < K / 4; v += 32) {
++        const auto w         = __ldg(weights + row * (K / 4) + v);
++        const float scale    = __half2float(__ldg(scales + row * (K / 32) + v / 8));
++        const float4 decoded = make_float4(w.x * scale, w.y * scale, w.z * scale, w.w * scale);
++#pragma unroll
++        for (int t = 0; t < Tokens; ++t) {
++            const auto packed = __ldg(reinterpret_cast<const uint2*>(x + map(t) * K) + v);
++            const auto* a     = reinterpret_cast<const __nv_bfloat16*>(&packed);
++            dot[t]            = fmaf(__bfloat162float(a[0]), decoded.x, dot[t]);
++            dot[t]            = fmaf(__bfloat162float(a[1]), decoded.y, dot[t]);
++            dot[t]            = fmaf(__bfloat162float(a[2]), decoded.z, dot[t]);
++            dot[t]            = fmaf(__bfloat162float(a[3]), decoded.w, dot[t]);
++        }
++    }
++#pragma unroll
++    for (int t = 0; t < Tokens; ++t) { dot[t] = warp_reduce_sum(dot[t]); }
++}
++
++} // namespace ninfer::ops::detail::sm70
+diff --git a/src/ops/linear/sm70/sm70_q8_swiglu.cu b/src/ops/linear/sm70/sm70_q8_swiglu.cu
+new file mode 100644
+index 0000000000000000000000000000000000000000..97fdf52c2d55ffc303e032ce5de2b344fbcf041f
+--- /dev/null
++++ b/src/ops/linear/sm70/sm70_q8_swiglu.cu
+@@ -0,0 +1,108 @@
++#include "core/device_launch.h"
++#include "ops/linear/sm70/sm70_small.h"
++#include "ops/linear/sm70/sm70_q8_swiglu.h"
++
++#include "ops/linear/sm70/sm70_nvfp4_qpn.cuh"
++#include "ops/common/device_multiprocessors.h"
++
++namespace ninfer::ops::detail::sm70 {
++namespace {
++struct QpnGateQ8 {
++    const uint4* codes;
++    const __half* scales;
++
++    __device__ int group(int row, int g) const {
++        return (row & ~(kRowSplitPanelRows - 1)) * (5120 / 32) + g * kRowSplitPanelRows +
++               (row & (kRowSplitPanelRows - 1));
++    }
++};
++
++__device__ __forceinline__ float qpn_weight_at(QpnGateQ8 w, int row, int col, int) {
++    const int g = col / 32;
++    return float(reinterpret_cast<const signed char*>(w.codes)[w.group(row, g) * 32 + col % 32]) *
++           __half2float(w.scales[row * (5120 / 32) + g]);
++}
++
++__global__ __launch_bounds__(128, 4) void q8_qpn_swiglu_kernel(QpnGateQ8 w, const uint4* plane,
++                                                               const QpnCorrections* info,
++                                                               const __nv_bfloat16* original,
++                                                               int tokens, __nv_bfloat16* out) {
++    constexpr int k = 5120, groups = k / 32, half = 17408, warps = 4;
++    __shared__ float partial[warps][8][32];
++    const int lane = threadIdx.x & 31, warp = threadIdx.x / 32;
++    const int qp = (lane >> 2) & 3, r = (lane & 3) + ((lane >> 4) * 4);
++    const int tile = qp * 8 + r, base = int(blockIdx.x) * 16;
++    const int row   = base + tile % 16 + (tile >= 16 ? half : 0);
++    const auto bias = __float2half2_rn(1152.f);
++    float total[8]{};
++    for (int g = warp * (groups / warps); g < (warp + 1) * (groups / warps); ++g) {
++        const int id         = w.group(row, g);
++        const uint4 codes[2] = {__ldg(w.codes + id * 2), __ldg(w.codes + id * 2 + 1)};
++        const float scale    = __half2float(__ldg(w.scales + row * groups + g));
++        float dot[8]{};
++#pragma unroll
++        for (int word = 0; word < 4; ++word) {
++            const auto* words = reinterpret_cast<const unsigned*>(codes);
++            const unsigned lo = words[word * 2] ^ 0x80808080U,
++                           hi = words[word * 2 + 1] ^ 0x80808080U;
++            const unsigned b0 = unbias(__byte_perm(lo, 0x64646464U, 0x4140), bias);
++            const unsigned b1 = unbias(__byte_perm(lo, 0x64646464U, 0x4342), bias);
++            const unsigned b2 = unbias(__byte_perm(hi, 0x64646464U, 0x4140), bias);
++            const unsigned b3 = unbias(__byte_perm(hi, 0x64646464U, 0x4342), bias);
++            const uint4 a     = __ldg(plane + qpn_activation_index(g * 4 + word, r));
++            hmma884(dot, a.x, a.y, b0, b1);
++            hmma884(dot, a.z, a.w, b2, b3);
++        }
++#pragma unroll
++        for (int i = 0; i < 8; ++i) {
++            const int col   = (i & 5) | (lane & 2);
++            const int owner = (lane & 12) | (col & 3) | ((col & 4) << 2);
++            total[i]        = fmaf(dot[i], __shfl_sync(0xffffffffU, scale, owner), total[i]);
++        }
++    }
++#pragma unroll
++    for (int i = 0; i < 8; ++i) {
++        const int token = (i & 2) | ((lane & 16) >> 2) | (lane & 1);
++        partial[warp][token][qp * 8 + (i & 5) + (lane & 2)] = total[i];
++    }
++    __syncthreads();
++    const int t = threadIdx.x / 16, col = threadIdx.x % 16;
++    if (t >= tokens) { return; }
++    float gate = 0.f, up = 0.f;
++#pragma unroll
++    for (int j = 0; j < warps; ++j) {
++        gate += partial[j][t][col];
++        up += partial[j][t][col + 16];
++    }
++    const auto* x = original + t * k;
++    // qpn_dot expects weight products scaled down by 256.
++    gate                       = qpn_dot(gate * 0x1p-8f, w, base + col, k, x, info[t]);
++    up                         = qpn_dot(up * 0x1p-8f, w, half + base + col, k, x, info[t]);
++    out[t * half + base + col] = __float2bfloat16_rn(silu(gate) * up);
++}
++} // namespace
++
++bool try_q8_panel_swiglu(const Tensor& x, const Weight& w, Tensor& out, WorkspaceArena& work,
++                         cudaStream_t stream) {
++    const int t = x.ne[1];
++    if (!q8_dflash2_swiglu_panel(w) || t < 1 || t > 8 ||
++        current_device_compute_capability(0) != 70) {
++        return false;
++    }
++    const auto address     = reinterpret_cast<std::uintptr_t>(work.base()) + work.used();
++    const std::size_t pad  = (std::uintptr_t(0) - address) & 255U;
++    const std::size_t free = work.capacity() - work.used();
++    const auto bytes       = qpn_workspace_bytes(w.k);
++    if (pad > free || bytes > free - pad) return false;
++    auto* plane       = static_cast<uint4*>(work.alloc_bytes(bytes).data);
++    auto* info        = reinterpret_cast<QpnCorrections*>(plane + (std::size_t(w.k) / 8) * 8);
++    const auto* input = static_cast<const __nv_bfloat16*>(x.data);
++    qpn_prepare_kernel<5120, 128><<<8, 128, 0, stream>>>(input, w.k, t, plane, info);
++    CUDA_CHECK(cudaGetLastError());
++    q8_qpn_swiglu_kernel<<<17408 / 16, 128, 0, stream>>>(
++        {static_cast<const uint4*>(w.qdata), static_cast<const __half*>(w.scales)}, plane, info,
++        input, t, static_cast<__nv_bfloat16*>(out.data));
++    CUDA_CHECK(cudaGetLastError());
++    return true;
++}
++} // namespace ninfer::ops::detail::sm70
+diff --git a/src/ops/linear/sm70/sm70_q8_swiglu.h b/src/ops/linear/sm70/sm70_q8_swiglu.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..ee0cbf0825653f6b3741df8b7907f4bdb4968b1c
+--- /dev/null
++++ b/src/ops/linear/sm70/sm70_q8_swiglu.h
+@@ -0,0 +1,19 @@
++#pragma once
++
++#include "core/arena.h"
++#include "core/qtype.h"
++#include <cuda_runtime.h>
++#include "core/weight.h"
++
++namespace ninfer::ops::detail::sm70 {
++
++inline bool q8_dflash2_swiglu_panel(const Weight& w) {
++    return w.qtype == QType::Q8_G32_FP16 && w.layout == QuantLayout::RowSplitPanel &&
++           w.n == 34816 && w.k == 5120 && w.padded_shape[1] == w.k &&
++           reinterpret_cast<std::uintptr_t>(w.qdata) % 16 == 0 &&
++           reinterpret_cast<std::uintptr_t>(w.scales) % alignof(std::uint16_t) == 0;
++}
++
++bool try_q8_panel_swiglu(const Tensor& x, const Weight& w, Tensor& out, WorkspaceArena& work,
++                         cudaStream_t stream);
++} // namespace ninfer::ops::detail::sm70
+diff --git a/src/ops/linear/sm70/sm70_small.cu b/src/ops/linear/sm70/sm70_small.cu
+index 4acb5efe7bbc53debea84641314ea676fc16af18..f97006e9607d4b5877761e174d0d4bdb5f5e2b5d 100644
+--- a/src/ops/linear/sm70/sm70_small.cu
++++ b/src/ops/linear/sm70/sm70_small.cu
+@@ -287,8 +287,17 @@ Activation prepare_weight_for(const Tensor& x, const Weight& w, WorkspaceArena&
+         if (pad <= free && bytes <= free - pad) {
+             auto* plane = static_cast<__half*>(workspace.alloc_bytes(bytes).data);
+             auto* info = reinterpret_cast<QpnCorrections*>(plane + std::size_t(kQpnColumns) * out.k);
+-            qpn_prepare_kernel<<<kQpnColumns, 128, 0, stream>>>(
+-                out.bf16, out.k, out.tokens, reinterpret_cast<uint4*>(plane), info);
++            const auto prepare = [&]<int K, int Threads>() {
++                qpn_prepare_kernel<K, Threads><<<kQpnColumns, Threads, 0, stream>>>(
++                    out.bf16, out.k, out.tokens, reinterpret_cast<uint4*>(plane), info);
++            };
++            if (out.k == 5120) {
++                prepare.template operator()<5120, 256>();
++            } else if (out.k == 17408) {
++                prepare.template operator()<17408, 512>();
++            } else {
++                prepare.template operator()<0, 256>();
++            }
+             CUDA_CHECK(cudaGetLastError());
+             out.data = plane;
+         }
+diff --git a/src/ops/linear/sm70/sources.cmake b/src/ops/linear/sm70/sources.cmake
+index 109fbe6e53cf2d75cc4eaa47cc2eea85a3848d6d..c6f8527a6d48f66a71590d14ed4e5ac4fc04fe04 100644
+--- a/src/ops/linear/sm70/sources.cmake
++++ b/src/ops/linear/sm70/sources.cmake
+@@ -6,7 +6,9 @@ target_sources(ninfer_ops PRIVATE
+   "${CMAKE_CURRENT_LIST_DIR}/sm70_small.cu"
+ )
+ if(NINFER_ARCH_VOLTA)
+-  target_sources(ninfer_ops PRIVATE "${CMAKE_CURRENT_LIST_DIR}/sm70_narrow_rows.cu")
++  target_sources(ninfer_ops PRIVATE
++    "${CMAKE_CURRENT_LIST_DIR}/sm70_narrow_rows.cu"
++    "${CMAKE_CURRENT_LIST_DIR}/sm70_q8_swiglu.cu")
+ endif()
+ 
+ set(NINFER_VOLTA_CUTLASS_DIR "" CACHE PATH "CUTLASS v4.4.2 tree for Volta prepared projection GEMMs")
+diff --git a/src/ops/linear_topk/linear_topk.cpp b/src/ops/linear_topk/linear_topk.cpp
+index fbafa4e53d0ccc332351a7cd4a0d70e5795c6814..755e546e809b5d3304c4d3d9919dc1d0fe811bbe 100644
+--- a/src/ops/linear_topk/linear_topk.cpp
++++ b/src/ops/linear_topk/linear_topk.cpp
+@@ -237,8 +237,8 @@ void execute(const Tensor& hidden, const Weight& head, const Tensor* id_map, Ten
+         auto scope        = workspace.scope();
+         Tensor logits;
+         if (materialized) { logits = workspace.alloc(DType::BF16, {head.n, columns}, 256); }
+-        const auto scratch = detail::allocate_linear_topk_workspace(
+-            workspace, head.n, columns, plan.rows, plan.tile, plan.block_k);
++        auto scratch = detail::allocate_linear_topk_workspace(workspace, head.n, columns, plan.rows,
++                                                              plan.tile, plan.block_k);
+         require_scratch_nonoverlap(hidden, ids, scores, id_map, scratch);
+         require_no_weight_overlap(head, hidden, ids, scores, id_map, scratch);
+         if (profile == HeadProfile::Q8Full)
+@@ -259,9 +259,9 @@ void execute(const Tensor& hidden, const Weight& head, const Tensor* id_map, Ten
+             detail::linear_topk_logits_launch(
+                 logits, id_map != nullptr ? head.n : detail::kLinearTopKFullValidRows, id_map,
+                 scratch, stream);
+-        }
+-        else
++        } else if (!detail::linear_topk_volta_q4(x, head, *id_map, scratch, stream)) {
+             detail::linear_topk_q4_launch(x, head, *id_map, scratch, stream);
++        }
+         detail::linear_topk_merge_launch(scratch, out_ids, out_scores, stream);
+         first += columns;
+     }
+diff --git a/src/ops/linear_topk/linear_topk_launch.h b/src/ops/linear_topk/linear_topk_launch.h
+index 07f9ca838d30963d69feb3d88e3b2dfe65a9f8b4..e2e89d728182253522bef3d3028ff9f72f4ed7dc 100644
+--- a/src/ops/linear_topk/linear_topk_launch.h
++++ b/src/ops/linear_topk/linear_topk_launch.h
+@@ -16,6 +16,15 @@ void linear_topk_fp8_launch(const Tensor& hidden, const Weight& head, std::int32
+                             const LinearTopKWorkspace& workspace, cudaStream_t stream);
+ void linear_topk_fp8_m64_launch(const Tensor& hidden, const Weight& head, std::int32_t valid_rows,
+                                 const LinearTopKWorkspace& workspace, cudaStream_t stream);
++#if defined(NINFER_TIER_VOLTA)
++bool linear_topk_volta_q4(const Tensor& hidden, const Weight& head, const Tensor& mapped,
++                          LinearTopKWorkspace& workspace, cudaStream_t stream);
++#else
++inline bool linear_topk_volta_q4(const Tensor&, const Weight&, const Tensor&, LinearTopKWorkspace&,
++                                 cudaStream_t) {
++    return false;
++}
++#endif
+ void linear_topk_q4_launch(const Tensor& hidden, const Weight& head,
+                            const Tensor& row_to_global_ids, const LinearTopKWorkspace& workspace,
+                            cudaStream_t stream);
+diff --git a/src/ops/softmax_attention/sliding_window/launch.cu b/src/ops/softmax_attention/sliding_window/launch.cu
+index ac835239a150bb7300a99e9a4dba4e9a2a5234f0..0c748b1d4f0fb52127a3e74cf691d1537a524a20 100644
+--- a/src/ops/softmax_attention/sliding_window/launch.cu
++++ b/src/ops/softmax_attention/sliding_window/launch.cu
+@@ -2,6 +2,10 @@
+ 
+ #include "core/device_launch.h"
+ #include "core/pdl.cuh"
++#if defined(NINFER_TIER_VOLTA)
++#    include "ops/common/device_multiprocessors.h"
++#    include "sm70_causal.cuh"
++#endif
+ #include "ops/softmax_attention/sliding_window/kernel.cuh"
+ 
+ #include <algorithm>
+@@ -126,6 +130,7 @@ SlidingWindowAttentionPlan sliding_window_attention_resolve_plan(
+         .max_context    = static_cast<std::int32_t>(envelope.max_context),
+         .window         = static_cast<std::int32_t>(window),
+         .causal         = mask == SlidingWindowMask::Causal,
++        .full_window    = envelope.min_context >= window,
+     };
+ }
+ 
+@@ -184,10 +189,24 @@ void sliding_window_attention_launch(const Tensor& q, const Tensor& query_k, con
+             return;
+         }
+ 
+-        const dim3 partial_grid(G::kKV, plan.split_capacity, q.ne[3]);
++        dim3 partial_grid(G::kKV, plan.split_capacity, q.ne[3]);
++        unsigned threads   = Warps * 32;
++        std::size_t shared = SmemBytes;
++        auto split_kernel =
++            sliding_window_attention_split_partial_kernel<G, Tokens, Warps, KeyBlock, false>;
++#if defined(NINFER_TIER_VOLTA)
++        if constexpr (G::kKV == 2 && G::kQ == 16 && Tokens <= 6) {
++            if (q.ne[3] == 1 && plan.causal && plan.full_window && plan.window == 2048 &&
++                current_device_compute_capability(0) == 70) {
++                partial_grid.x = G::kQ * Tokens;
++                threads        = 128;
++                shared         = 0;
++                split_kernel   = sm70_causal_window_partial<Tokens>;
++            }
++        }
++#endif
+         CUDA_CHECK(pdl::launch_consumer(
+-            {dim3(partial_grid), dim3(Warps * 32), SmemBytes, stream},
+-            sliding_window_attention_split_partial_kernel<G, Tokens, Warps, KeyBlock, false>,
++            {partial_grid, dim3(threads), shared, stream}, split_kernel,
+             static_cast<const __nv_bfloat16*>(q.data),
+             static_cast<const __nv_bfloat16*>(query_k.data),
+             static_cast<const __nv_bfloat16*>(query_v.data),
+diff --git a/src/ops/softmax_attention/sliding_window/launch.h b/src/ops/softmax_attention/sliding_window/launch.h
+index 54e3d481a3d962e8b8b80d018559693b3fe6a114..0a5322d0d83ecb123e4beca381ef7db1eb94db12 100644
+--- a/src/ops/softmax_attention/sliding_window/launch.h
++++ b/src/ops/softmax_attention/sliding_window/launch.h
+@@ -28,6 +28,7 @@ struct SlidingWindowAttentionPlan {
+     std::int32_t max_context;
+     std::int32_t window;
+     bool causal;
++    bool full_window;
+ };
+ 
+ [[nodiscard]] SlidingWindowAttentionPlan sliding_window_attention_resolve_plan(
+diff --git a/src/ops/softmax_attention/sliding_window/sm70_causal.cuh b/src/ops/softmax_attention/sliding_window/sm70_causal.cuh
+new file mode 100644
+index 0000000000000000000000000000000000000000..6944a9a2b24e555d04ed7302aa5f48b39aaa42b0
+--- /dev/null
++++ b/src/ops/softmax_attention/sliding_window/sm70_causal.cuh
+@@ -0,0 +1,114 @@
++#pragma once
++
++#include "ops/softmax_attention/common/context_query.cuh"
++
++namespace ninfer::ops::detail {
++
++// A block owns one query head, one query token and one of the release's FP32 KV splits.
++// The four warps read four independent keys concurrently. Across each warp four adjacent
++// groups of 32 BF16 lanes cover the complete dot. A thread owns one FP32 value dimension.
++template <int Tokens>
++__global__ void sm70_causal_window_partial(
++    const __nv_bfloat16* __restrict__ query, const __nv_bfloat16* __restrict__ query_k,
++    const __nv_bfloat16* __restrict__ query_v, const std::int32_t* __restrict__ positions,
++    const std::int32_t* __restrict__ valid_columns, const std::int32_t* __restrict__ lanes,
++    const __nv_bfloat16* __restrict__ history_k, const __nv_bfloat16* __restrict__ history_v,
++    int padded_context, int mask, bool /* causal */, int max_context, int split_capacity,
++    float scale, float* __restrict__ partial_acc, float* __restrict__ partial_m,
++    float* __restrict__ partial_l, __nv_bfloat16* /* direct_out */) {
++    using G = ContextQueryHeads<16, 2>;
++    static_assert(Tokens >= 1 && Tokens <= 6);
++    constexpr int dim = 128, tile_size = 32;
++    const int row = blockIdx.x, split = blockIdx.y, head = row % 16, token = row / 16,
++              kv    = head / 8;
++    const int valid = valid_columns[0], length = positions[0];
++    if (valid < 1 || valid > Tokens || token >= valid || length < 0 || length > max_context) {
++        return;
++    }
++    const int count = min(length, mask), start = length - count, tiles = (count + 31) / 32;
++    const int splits = tiles > 0 ? min(tiles, split_capacity) : 1;
++    if (split >= splits) { return; }
++    const int first = tiles * split / splits, end = tiles * (split + 1) / splits;
++    const int query_position = positions[token];
++    const auto base = (static_cast<std::int64_t>(lanes[0]) * 2 + kv) * padded_context * dim;
++    history_k += base;
++    history_v += base;
++    const int id = threadIdx.x, lane = id % 32, warp = id / 32;
++    float q[4];
++#pragma unroll
++    for (int j = 0; j < 4; j++) {
++        q[j] = __bfloat162float(query[context_query_q_index<G>(head, lane + j * 32, token)]);
++    }
++    __shared__ float prob[tile_size];
++    __shared__ float normalizer[3];
++    float numerator = 0.f;
++    if (id == 0) {
++        normalizer[0] = -CUDART_INF_F;
++        normalizer[1] = 0.f;
++    }
++    __syncthreads();
++    // As in the split planner, the last split owns the live query keys after its history.
++    for (int tile = first; tile < end + int(split == splits - 1); ++tile) {
++        const bool temporary = tile == end;
++        const int n          = temporary ? valid : min(tile_size, count - tile * tile_size);
++        const int first_pos  = temporary ? 0 : start + tile * tile_size;
++        const auto* keys     = temporary ? query_k : history_k;
++        const auto* values   = temporary ? query_v : history_v;
++        for (int j = warp; j < tile_size; j += 4) {
++            float score = -CUDART_INF_F;
++            if (j < n && (temporary ? j <= token : first_pos + j >= query_position - mask)) {
++                const int slot  = temporary ? j * 2 + kv : ((first_pos + j) & mask);
++                const auto* key = keys + slot * dim;
++                float sum       = 0;
++#pragma unroll
++                for (int v = 0; v < 4; v++) {
++                    sum = fmaf(q[v], __bfloat162float(key[lane + 32 * v]), sum);
++                }
++#pragma unroll
++                for (int d = 16; d > 0; d >>= 1) { sum += __shfl_down_sync(0xffffffff, sum, d); }
++                score = sum * scale;
++            }
++            if (lane == 0) { prob[j] = score; }
++        }
++        __syncthreads();
++        if (warp == 0) {
++            const float score = prob[lane];
++            float max_score   = score;
++#pragma unroll
++            for (int d = 16; d > 0; d >>= 1) {
++                max_score = fmaxf(max_score, __shfl_xor_sync(0xffffffff, max_score, d));
++            }
++            const float previous = normalizer[0], maximum = fmaxf(previous, max_score);
++            const float factor = previous == -CUDART_INF_F
++                                     ? 0.f
++                                     : exp2_approx((previous - maximum) * 1.4426950408889634f);
++            const float p =
++                score > -CUDART_INF_F ? exp2_approx((score - maximum) * 1.4426950408889634f) : 0.f;
++            float sum = p;
++#pragma unroll
++            for (int d = 16; d > 0; d >>= 1) { sum += __shfl_down_sync(0xffffffff, sum, d); }
++            prob[lane] = __bfloat162float(__float2bfloat16_rn(p)); // release's BF16 PV probability
++            if (lane == 0) {
++                normalizer[0] = maximum;
++                normalizer[1] = normalizer[1] * factor + sum;
++                normalizer[2] = factor;
++            }
++        }
++        __syncthreads();
++        numerator *= normalizer[2];
++        for (int j = 0; j < n; j++) {
++            const float p = prob[j];
++            // Maintain the baseline's IEEE zero times a non-finite staged value.
++            const int slot = temporary ? j * 2 + kv : ((first_pos + j) & mask);
++            numerator      = fmaf(p, __bfloat162float(values[slot * dim + id]), numerator);
++        }
++        __syncthreads();
++    }
++    partial_acc[context_query_partial_index<Tokens, G>(head, id, token, split)] = numerator;
++    if (id == 0) {
++        const auto stat = context_query_stat_index<Tokens, G>(head, token, split);
++        partial_m[stat] = normalizer[0];
++        partial_l[stat] = normalizer[1];
++    }
++}
++} // namespace ninfer::ops::detail
+diff --git a/src/ops/wrapper/linear_swiglu.cpp b/src/ops/wrapper/linear_swiglu.cpp
+index 10f7f4124ce99aea6eb1142f83e63b12c37c79cd..894324d4fca78ebe378f9634a50473690a459d6e 100644
+--- a/src/ops/wrapper/linear_swiglu.cpp
++++ b/src/ops/wrapper/linear_swiglu.cpp
+@@ -1,3 +1,4 @@
++#include "ops/linear/sm70/sm70_q8_swiglu.h"
+ #include "core/layout.h"
+ #include "core/qtype.h"
+ #include "core/weight.h"
+@@ -216,6 +217,12 @@ void linear_swiglu(const Tensor& x, const Weight& gate_up_weight, Tensor& out, L
+ 
+     if (policy != LinearPolicy::AllowNvfp4Int8 && detail::sm70::covers(gate_up_weight, t)) {
+         auto scope            = ws.scope();
++#if defined(NINFER_TIER_VOLTA)
++        if (policy == LinearPolicy::A16Only &&
++            detail::sm70::try_q8_panel_swiglu(x, gate_up_weight, out, ws, stream)) {
++            return;
++        }
++#endif
+         const auto activation = detail::sm70::prepare_weight_for(
+             x, gate_up_weight, ws, stream,
+             detail::sm70::integer_takes(gate_up_weight, t, sm70_policy(policy)));
+diff --git a/tests/ops/linear/test_q8_a16.cpp b/tests/ops/linear/test_q8_a16.cpp
+index a74fbbee5fd5935d91356d323fb3e1bf46e477ee..2e30da3f069ec8bc6299ee27c119a53d3ae7eb1b 100644
+--- a/tests/ops/linear/test_q8_a16.cpp
++++ b/tests/ops/linear/test_q8_a16.cpp
+@@ -134,6 +134,10 @@ int q8_a16_wide_range_activation() {
+     for (const auto& shape : kWideRangeGeometries) {
+         std::vector<Invocation> calls;
+         for (int t : {1, 2, 4, 6, 8, 9, 16, 17, 32, 64, 65, 128}) calls.push_back({t});
++        if ((shape.n == 5120 && shape.k == 25600) || (shape.n == 6144 && shape.k == 5120)) {
++            for (int t : {3, 5, 7}) { calls.push_back({t}); }
++            calls.push_back({7, CallForm::Policy, ninfer::ops::LinearPolicy::A16Only, true});
++        }
+         failures += run_shape("Q8_A16_wide_range", ActivationCompute::A16, make_q8_g32_fp16_weight,
+                               {shape.n, shape.k, shape.seed, Comparison::SampledRows, false, calls,
+                                ActivationSigns::CenteredWideRange});
+diff --git a/tests/ops/linear/test_volta_nvfp4_qpn.cpp b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+index 8c0e6306f39b1b2a9af3925c4c42c0c766b4df28..7fc497eded3b6e0a6182b3d24dd36f136ab03e9a 100644
+--- a/tests/ops/linear/test_volta_nvfp4_qpn.cpp
++++ b/tests/ops/linear/test_volta_nvfp4_qpn.cpp
+@@ -59,6 +59,14 @@ bool tiny_minimum(bool swiglu) {
+         for (int t = 0; t < tokens; ++t) {
+             const float value = t % 2 == 0 ? divisor : std::ldexp(3.0F, -26);
+             input[std::size_t(t) * k] = test::f32_to_bf16(value);
++            if (tokens <= 8 && (t == 2 || t == 3)) {
++                // Hold shift at zero. Including column zero, 32 tiny BF16 values
++                // fit the correction list and the 33rd requires whole-row replay.
++                auto* column    = input.data() + std::size_t(t) * k;
++                column[k - 1]   = test::f32_to_bf16(32768.f);
++                const int count = t == 2 ? 32 : 33;
++                for (int i = 1; i < count; ++i) { column[3 * i] = test::f32_to_bf16(divisor); }
++            }
+         }
+         test::GuardedDeviceBuffer dx(input.size() * 2), dy(std::size_t(tokens) * rows * 2);
+         dx.copy_from_host(input.data(), input.size() * 2);
+diff --git a/tests/ops/linear_swiglu/test_q8_a16.cpp b/tests/ops/linear_swiglu/test_q8_a16.cpp
+index 85f4c851d23fc1813fbd029d4606be8b3a0a1646..e2365001eee92ab4fd08fb8b246adfc86939b146 100644
+--- a/tests/ops/linear_swiglu/test_q8_a16.cpp
++++ b/tests/ops/linear_swiglu/test_q8_a16.cpp
+@@ -1,12 +1,154 @@
++#include "artifact/permute_row_split.h"
+ #include "core/qtype.h"
+ #include "core/weight.h"
++#include "ninfer/ops/linear_swiglu.h"
++#include "ops/common/device_multiprocessors.h"
++#include "ops/linear/sm70/sm70_preferred_workspace.h"
+ #include "ops/linear_swiglu/linear_swiglu_test_common.h"
++#include "ops/op_tester.h"
++#include "ops/quantized_weight.h"
+ 
++#include <algorithm>
++#include <cmath>
++#include <cstdio>
++#include <cstring>
+ #include <array>
+ #include <exception>
+ #include <iostream>
++#include <utility>
+ #include <vector>
+ 
++// Both layouts represent the same Q8 codes and scales. The public operation must preserve
++// every final BF16 bit when the SM70 loader packs the joined DFlash2 gate/up parent.
++static int dflash2_panel_equivalence() {
++    using namespace ninfer;
++    if (ops::detail::current_device_compute_capability(0) != 70) { return 0; }
++    constexpr int rows = 34816, cols = 5120, output_rows = rows / 2;
++    constexpr std::array widths{1, 7, 8, 9, 128};
++    const auto host =
++        test::quantized_weight::make_patterned_weight(QType::Q8_G32_FP16, rows, cols, 1741U);
++    test::GuardedDeviceBuffer weights(host.payload.size());
++    weights.copy_from_host(host.payload.data(), host.payload.size());
++    Weight weight = host.device_weight(weights.data());
++    const auto geometry =
++        weight_geometry(weight.qtype, weight.layout, std::array<std::uint64_t, 2>{rows, cols});
++    std::vector<std::uint16_t> bits(cols * widths.back());
++    for (std::size_t i = 0; i < bits.size(); ++i) {
++        bits[i] = test::f32_to_bf16((static_cast<int>(i * 61U % 251) - 125) / 512.f);
++    }
++    test::GuardedDeviceBuffer input(bits.size() * sizeof(bits[0]));
++    input.copy_from_host(bits.data(), input.bytes());
++    std::array<std::vector<std::uint16_t>, widths.size()> expected;
++    int failures = 0;
++    for (bool panel : {false, true}) {
++        if (panel) {
++            artifact::permute_row_split_to_panel(geometry, static_cast<std::byte*>(weights.data()),
++                                                 nullptr);
++            weight.layout = QuantLayout::RowSplitPanel;
++        }
++        for (std::size_t i = 0; i < widths.size(); ++i) {
++            const int t = widths[i];
++            test::GuardedDeviceBuffer output(std::size_t(output_rows) * t * sizeof(bits[0]));
++            Tensor x(input.data(), DType::BF16, {cols, t}),
++                y(output.data(), DType::BF16, {output_rows, t});
++            const auto policy = ops::LinearPolicy::A16Only;
++            const auto bytes =
++                ops::linear_swiglu_workspace_capacity_bytes(weight.qtype, rows, cols, policy, t, t);
++            WorkspaceArena workspace(std::max<std::size_t>(1, bytes));
++            ops::linear_swiglu(x, weight, y, policy, workspace, nullptr);
++            auto actual =
++                test::from_device<std::uint16_t>(output.data(), std::size_t(output_rows) * t);
++            if (!panel) {
++                expected[i] = std::move(actual);
++            } else if (actual != expected[i]) {
++                std::cerr << "LinearSwiGLU Q8 panel output differs at T=" << t << '\n';
++                ++failures;
++            }
++            failures += output.verify_guards("DFlash2 Q8 output");
++        }
++    }
++    return failures + input.verify_guards("DFlash2 input") +
++           weights.verify_guards("DFlash2 weight");
++}
++
++static int dflash2_panel_range() {
++    using namespace ninfer;
++    using namespace ninfer::test;
++    if (ops::detail::current_device_compute_capability(0) != 70) { return 0; }
++    constexpr int n = 34816, k = 5120, half = n / 2, t = 8;
++    auto g = weight_geometry(QType::Q8_G32_FP16, QuantLayout::RowSplit,
++                             std::array<std::uint64_t, 2>{n, k});
++    std::vector<std::uint8_t> packed(g.bytes);
++    std::vector<std::uint16_t> x(k * t);
++    const std::array<float, t> values{0x1p-30f, 1.f,       0x1p-90f, 0x1p60f,
++                                      -2.f,     -0x1p-32f, 0x1p-90f, 0.f};
++    for (int i = 0; i < t; ++i) {
++        x[i * k]      = f32_to_bf16(values[i]);
++        x[i * k + 64] = f32_to_bf16(1.f);
++        if (i == 6)
++            for (int j = 0; j < 43; ++j) x[i * k + 100 + j] = f32_to_bf16(0x1p-90f);
++    }
++    const std::array<int, 3> rows{3, 513, 17403};
++    for (int row : rows) {
++        packed[std::size_t(row) * k + 64]   = 1;
++        packed[std::size_t(half + row) * k] = static_cast<std::uint8_t>(-127);
++        const std::uint16_t unit = 0x3c00, scale = 0xfbff; // +1 and -65504
++        std::memcpy(packed.data() + g.scale_offset + 2 * (row * (k / 32) + 2), &unit, 2);
++        std::memcpy(packed.data() + g.scale_offset + 2 * ((row + half) * (k / 32)), &scale, 2);
++    }
++    constexpr int marker = 937;
++    std::array<float, t> signature{};
++    packed[std::size_t(marker) * k + 64] = 1;
++    const std::uint16_t one              = 0x3c00;
++    std::memcpy(packed.data() + g.scale_offset + 2 * (marker * (k / 32) + 2), &one, 2);
++    for (int word = 0; word < 48; ++word) {
++        const int col = 256 + word * 8 + (word * 3 + 1) % 8, group = col / 32;
++        const int code = 1 + word % 17, exponent = group % 3;
++        const auto scale = static_cast<std::uint16_t>(0x3c00 + exponent * 1024);
++        packed[std::size_t(half + marker) * k + col] = static_cast<std::uint8_t>(code);
++        std::memcpy(packed.data() + g.scale_offset + 2 * ((half + marker) * (k / 32) + group),
++                    &scale, 2);
++        for (int token = 0; token < t; ++token) {
++            const float v      = static_cast<float>(1 + ((token + 1) * (word + 3) % 23) + token);
++            x[token * k + col] = f32_to_bf16(v);
++            signature[token] += v * code * (1 << exponent);
++        }
++    }
++    GuardedDeviceBuffer weights(g.bytes), input(x.size() * 2), out(std::size_t(t) * half * 2);
++    weights.copy_from_host(packed.data(), g.bytes);
++    input.copy_from_host(x.data(), input.bytes());
++    auto* data = static_cast<std::byte*>(weights.data());
++    artifact::permute_row_split_to_panel(g, data, nullptr);
++    g.layout = QuantLayout::RowSplitPanel;
++    const WeightParent parent{g, data, 1.f};
++    const auto w      = native_weight({g.shape, {{&parent, 0, g.elements}}}, 1.f);
++    const auto policy = ops::LinearPolicy::A16Only;
++    const auto need   = ops::detail::sm70::preferred_workspace(
++        ops::linear_swiglu_workspace_capacity_bytes, w, policy, t, t);
++    if (need < 8 * k * 2) { return 3; }
++    WorkspaceArena ws(need);
++    Tensor src(input.data(), DType::BF16, {k, t}), dst(out.data(), DType::BF16, {half, t});
++    ops::linear_swiglu(src, w, dst, policy, ws, nullptr);
++    const auto result = from_device<std::uint16_t>(dst.data, std::size_t(t) * half);
++    for (int j = 0; j < t; ++j) {
++        const auto expected = f32_to_bf16(
++            static_cast<float>((1. / (1. + std::exp(-1.))) * 127. * 65504. * values[j]));
++        for (int row = 0; row < half; ++row) {
++            const auto want =
++                row == marker ? f32_to_bf16(static_cast<float>(signature[j] / (1. + std::exp(-1.))))
++                : std::find(rows.begin(), rows.end(), row) == rows.end() ? 0
++                                                                         : expected;
++            if (result[j * half + row] != want) {
++                std::fprintf(stderr, "Q8 gate t=%d row=%d %04x vs %04x\n", j, row,
++                             result[j * half + row], want);
++                return 1;
++            }
++        }
++    }
++    return weights.verify_guards("gate weights") + input.verify_guards("gate input") +
++           out.verify_guards("gate out");
++}
++
+ int dflash2_conformance() {
+     using namespace ninfer;
+     using namespace ninfer::test::linear_swiglu;
+@@ -41,6 +183,8 @@ int main() {
+             {QType::Q8_G32_FP16, 12288, 2048, 6144, 1601U, ActivationCompute::A16}, kTokenCases);
+ 
+         failures += dflash2_conformance();
++        failures += dflash2_panel_equivalence();
++        failures += dflash2_panel_range();
+         std::cout << (failures == 0 ? "OK" : "FAIL") << " LinearSwiGLU Q8_A16 correctness\n";
+         return failures == 0 ? 0 : 1;
+     } catch (const std::exception& error) {
+diff --git a/tests/ops/test_attn_input_proj.cpp b/tests/ops/test_attn_input_proj.cpp
+index 85f37e885065891d097b36cb9ea3731aea4a519b..c03b37f846994a3f3dcef2647dd87ef8f4cc7f5b 100644
+--- a/tests/ops/test_attn_input_proj.cpp
++++ b/tests/ops/test_attn_input_proj.cpp
+@@ -708,7 +708,7 @@ int run_q8_dflash2() {
+         failures += run_q8_qkv_case(parent, kHidden, "DFlash2", tokens);
+     for (int tokens : {129, 192, 193, 1024})
+         failures += run_q8_qkv_case(parent, kHidden, "DFlash2", tokens);
+-    for (int tokens : {1, 8, 16, 48, 49, 53, 54, 63, 64, 65, 96, 97, 112, 127, 128, 129})
++    for (int tokens : {1, 7, 8, 9, 16, 48, 49, 53, 54, 63, 64, 65, 96, 97, 112, 127, 128, 129})
+         failures += run_q8_qkv_case(parent, kHidden, "DFlash2", tokens, true, 31);
+     return failures;
+ }
+diff --git a/tests/ops/test_context_kv_materialize.cpp b/tests/ops/test_context_kv_materialize.cpp
+index 84e50aca9c8174f0ff80e1e91e57485e2aead3e2..785ec8d59a4ab986253786d1c42cd4f3118de43d 100644
+--- a/tests/ops/test_context_kv_materialize.cpp
++++ b/tests/ops/test_context_kv_materialize.cpp
+@@ -1,6 +1,7 @@
+ #include "core/weight.h"
+ #include "ninfer/ops/context_kv_materialize.h"
+ 
++#include "ops/common/device_multiprocessors.h"
+ #include "ops/op_tester.h"
+ #include "core/decode_graph.h"
+ #include "core/device_buffer.h"
+@@ -312,10 +313,13 @@ int verify_numeric_samples(const std::string& label, const Fixture& fixture,
+ int run_case(Fixture& fixture, const std::string& label, int width, int batch,
+              const std::vector<int>& counts, const std::vector<int>& state_slots,
+              std::vector<int> positions, std::uint32_t input_seed, bool narrow = false,
+-             bool zero_input = false) {
++             bool zero_input = false, float gain = 1.f) {
+     const int columns          = width * batch;
+     std::vector<float> context = make_context(columns, input_seed);
+     if (zero_input) std::fill(context.begin(), context.end(), 0.0f);
++    if (gain != 1.f) {
++        for (float& v : context) { v *= gain; }
++    }
+     DeviceBuffer context_device   = to_device_bf16(context);
+     DeviceBuffer positions_device = to_device_i32(positions);
+     DeviceBuffer counts_device    = to_device_i32(counts);
+@@ -461,6 +465,17 @@ int main() {
+         fixture.reset_cache();
+         failures += run_case(fixture, "zero projection", 3, 3, {0, 1, 3}, {-1, 7, 2},
+                              {-1, -1, -1, 2047, -1, -1, 262142, 262143, 262144}, 0, true, true);
++        if (ops::detail::current_device_compute_capability(0) == 70) {
++            // Only three entries of the second physical prefix are committed. BF16 inputs
++            // cross the FP16 range while the FP64 reference and the cache projection stay finite.
++            fixture.reset_cache();
++            std::vector<int> positions(16, -1);
++            positions[8]  = 2047;
++            positions[9]  = 2048;
++            positions[10] = 2049;
++            failures += run_case(fixture, "ragged high-range BF16", 8, 2, {0, 3}, {-1, 7},
++                                 positions, 0x708U, true, false, 0x1p22f);
++        }
+         for (int batch = 1; batch <= 8; ++batch) {
+             const auto capacity = ops::context_kv_materialize_workspace_capacity_bytes(
+                 batch, 1, batch == 1 ? 2048 : 16);
+diff --git a/tests/ops/test_linear_dynamic_grouped_conv_add.cpp b/tests/ops/test_linear_dynamic_grouped_conv_add.cpp
+index f470cdd6e88f3bf73b926be11fb2141d2ae1fccc..d1985c6cc38bf181c8dfa715c5b482c6e42e610c 100644
+--- a/tests/ops/test_linear_dynamic_grouped_conv_add.cpp
++++ b/tests/ops/test_linear_dynamic_grouped_conv_add.cpp
+@@ -228,6 +228,7 @@ int run_profile(std::int32_t input_rows, QType qtype) {
+             const auto expected =
+                 result_oracle(projection, base_kernel, finish_delta, residual, width, batch_size);
+             const bool graph_case =
++                (width == 8 && batch_size == 1) || (width == 3 && batch_size == 2) ||
+                 (width == 3 && batch_size == 3) || (width == 13 && batch_size == 5) ||
+                 (width == 11 && batch_size == 7) || (width == 14 && batch_size == 6) ||
+                 (width == 15 && batch_size == 6) || (width == 16 && batch_size == 8);
+diff --git a/tests/ops/test_linear_topk.cu b/tests/ops/test_linear_topk.cu
+index 4ba063fa693dd17a9eb41348e769147e8952f2fd..bf164568d6ef2fe7ea4dacf94c2bdfdf098434fe 100644
+--- a/tests/ops/test_linear_topk.cu
++++ b/tests/ops/test_linear_topk.cu
+@@ -4,6 +4,7 @@
+ #include "core/device_buffer.h"
+ #include "core/device_launch.h"
+ #include "core/qtype.h"
++#include "ops/common/device_multiprocessors.h"
+ #include "ops/op_tester.h"
+ #include "ops/quantized_weight.h"
+ 
+@@ -426,7 +427,10 @@ int run_indexed(QType qtype, const char* profile, const DeviceBuffer& hidden,
+         patch_rowsplit_row(fixture, qtype, kShortWinnerRows[index], factor_for(index));
+     }
+     std::vector<std::int32_t> host_map(kShortRows);
+-    for (std::int32_t row = 0; row < kShortRows; ++row) { host_map[row] = kValidRows - 1 - row; }
++    for (std::int32_t row = 0; row < kShortRows; ++row) {
++        const auto permuted = (std::uint32_t(row) * 65521U) % kShortRows;
++        host_map[row]       = kValidRows - 1 - static_cast<std::int32_t>(permuted);
++    }
+     DeviceBuffer map(host_map.size() * sizeof(std::int32_t));
+     map.copy_from_host(host_map.data(), map.bytes);
+     const auto expected = expected_order(kShortWinnerRows, &host_map);
+@@ -474,8 +478,8 @@ int run_indexed(QType qtype, const char* profile, const DeviceBuffer& hidden,
+         }
+     }
+ 
+-    for (int graph_columns : {1,  8,  9,  16, 17, 24, 25, 32,  33,  48,  49, 64,
+-                              65, 80, 81, 88, 89, 96, 97, 112, 113, 120, 129}) {
++    for (int graph_columns : {1,  7,  8,  9,  16, 17, 24, 25, 32,  33,  48,  49,
++                              64, 65, 80, 81, 88, 89, 96, 97, 112, 113, 120, 129}) {
+         Tensor graph_hidden(hidden.p, DType::BF16, {kHidden, graph_columns});
+         Tensor graph_ids(ids.p, DType::I32, {kTopK, graph_columns});
+         Tensor graph_scores(scores.p, DType::FP32, {kTopK, graph_columns});
+@@ -500,6 +504,107 @@ int run_indexed(QType qtype, const char* profile, const DeviceBuffer& hidden,
+     return failures;
+ }
+ 
++int verify_q4_range() {
++    if (ops::detail::current_device_compute_capability(0) != 70) { return 0; }
++    constexpr int columns = 8;
++    auto fixture          = make_rowsplit(QType::Q4_G64_FP16, kShortRows);
++    std::vector<int> map(kShortRows);
++    for (int row = 0; row < kShortRows; ++row) { map[row] = (23U * row) % kShortRows; }
++    std::array<int, kTopK> expected_ids;
++    for (int i = 0; i < kTopK; ++i) {
++        const int row   = (7879 * i + 5) % kShortRows;
++        expected_ids[i] = map[row];
++        auto* dst = static_cast<std::uint8_t*>(fixture.payload.p) + std::size_t(row) * kHidden / 2;
++        const std::uint8_t max_code = 7, min_code = 9; // +7 and -7
++        const std::uint16_t scales[]{0x7bff, 0x8001};  // +65504 and -2^-24
++        cuda_check(cudaMemcpy(dst, &max_code, 1, cudaMemcpyHostToDevice), "Q4 high-scale code");
++        cuda_check(cudaMemcpy(dst + 32, &min_code, 1, cudaMemcpyHostToDevice), "Q4 low-scale code");
++        auto* scale = static_cast<std::uint8_t*>(fixture.payload.p) + fixture.scale_offset +
++                      std::size_t(row) * (kHidden / 64) * sizeof(std::uint16_t);
++        cuda_check(cudaMemcpy(scale, scales, sizeof(scales), cudaMemcpyHostToDevice), "Q4 scales");
++    }
++    std::sort(expected_ids.begin(), expected_ids.end());
++    const std::array<float, columns> values{0x1p-30f, 1.5f,   0x1p-90f, 0x1p60f,
++                                            16.f,     0.125f, 0x1p-35f, 0x1p-100f};
++    std::vector<std::uint16_t> activation(columns * kHidden);
++    for (int t = 0; t < columns; ++t) {
++        activation[t * kHidden + (t < 4 ? 0 : 64)] = f32_to_bf16(values[t]);
++        if (t == 2 || t == 7) { activation[t * kHidden + 1700] = f32_to_bf16(8.f); }
++    }
++    // The last token needs more residual terms than the prepared plane can record.
++    for (int i = 0; i < 45; ++i) { activation[7 * kHidden + 200 + i] = f32_to_bf16(0x1p-90f); }
++    DeviceBuffer x(activation.size() * 2), map_gpu(map.size() * 4);
++    GuardedDeviceBuffer ids(columns * kTopK * 4), scores(columns * kTopK * 4);
++    x.copy_from_host(activation.data(), x.bytes);
++    map_gpu.copy_from_host(map.data(), map_gpu.bytes);
++    Tensor xt(x.p, DType::BF16, {kHidden, columns}), mt(map_gpu.p, DType::I32, {kShortRows});
++    Tensor it(ids.data(), DType::I32, {kTopK, columns}),
++        st(scores.data(), DType::FP32, {kTopK, columns});
++    const auto size = ops::linear_topk_workspace_capacity_bytes(fixture.weight.qtype, kShortRows,
++                                                                kHidden, columns, columns);
++    GuardedDeviceBuffer scratch(size);
++    WorkspaceArena ws(DeviceSpan{scratch.data(), size});
++    ops::linear_topk(xt, fixture.weight, mt, it, st, ws, nullptr);
++    const auto picked = from_device<int>(it.data, columns * kTopK);
++    const auto actual = from_device<float>(st.data, columns * kTopK);
++    for (int t = 0; t < columns; ++t) {
++        const float expected = 7.f * values[t] * (t < 4 ? 65504.f : 0x1p-24f);
++        for (int j = 0; j < kTopK; ++j) {
++            if (picked[t * kTopK + j] != expected_ids[j] || actual[t * kTopK + j] != expected) {
++                std::cerr << "Q4 extreme-scale mismatch at column " << t << ", rank " << j << '\n';
++                return 1;
++            }
++        }
++    }
++    // Distinguish [group,half,token], [group,token,half], and a duplicated or
++    // dropped token. Every group and each group half carries distinct activations.
++    fixture.payload.fill(0);
++    std::fill(activation.begin(), activation.end(), 0);
++    std::array<float, columns> expected{};
++    for (int word = 0; word < 48; ++word) {
++        const int col             = word * 8 + (word * 3 + 1) % 8;
++        const std::uint8_t code   = static_cast<std::uint8_t>(1 + word % 7);
++        const std::uint8_t byte   = static_cast<std::uint8_t>(code << (4 * (col & 1)));
++        const int group           = col / 64;
++        const std::uint16_t scale = static_cast<std::uint16_t>(0x3c00 + (group % 3) * 1024);
++        for (int t = 0; t < columns; ++t) {
++            const float value             = static_cast<float>(1 + ((t + 1) * (word + 3) % 23) + t);
++            activation[t * kHidden + col] = f32_to_bf16(value);
++            expected[t] += value * code * (1 << (group % 3));
++        }
++        for (int rank = 0; rank < kTopK; ++rank) {
++            const int row = (7879 * rank + 5) % kShortRows;
++            auto* data    = static_cast<std::uint8_t*>(fixture.payload.p);
++            cuda_check(cudaMemcpy(data + std::size_t(row) * kHidden / 2 + col / 2, &byte, 1,
++                                  cudaMemcpyHostToDevice),
++                       "Q4 fragment code");
++            if ((word & 7) == 0) {
++                cuda_check(
++                    cudaMemcpy(data + fixture.scale_offset + 2 * (row * (kHidden / 64) + group),
++                               &scale, 2, cudaMemcpyHostToDevice),
++                    "Q4 fragment scale");
++            }
++        }
++    }
++    x.copy_from_host(activation.data(), x.bytes);
++    ops::linear_topk(xt, fixture.weight, mt, it, st, ws, nullptr);
++    const auto fragment_ids    = from_device<int>(it.data, columns * kTopK);
++    const auto fragment_scores = from_device<float>(st.data, columns * kTopK);
++    for (int t = 0; t < columns; ++t) {
++        for (int rank = 0; rank < kTopK; ++rank) {
++            if (fragment_ids[t * kTopK + rank] != expected_ids[rank] ||
++                fragment_scores[t * kTopK + rank] != expected[t]) {
++                std::cerr << "Q4 prepared fragment differs at token " << t << ", rank " << rank
++                          << ": " << fragment_scores[t * kTopK + rank] << " versus " << expected[t]
++                          << '\n';
++                return 1;
++            }
++        }
++    }
++    return scratch.verify_guards("Q4 scratch") + ids.verify_guards("IDs") +
++           scores.verify_guards("scores");
++}
++
+ } // namespace
+ 
+ int main() {
+@@ -512,7 +617,7 @@ int main() {
+         DeviceBuffer hidden(host_hidden.size() * sizeof(std::uint16_t));
+         hidden.copy_from_host(host_hidden.data(), hidden.bytes);
+ 
+-        int failures = 0;
++        int failures = verify_q4_range();
+         failures += run_full(QType::Q8_G32_FP16, "q8-full", hidden,
+                              base_scores(QType::Q8_G32_FP16, host_hidden));
+         failures += run_full(QType::FP8_E4M3FN_ROW_BF16, "fp8-full", hidden,
+diff --git a/tests/ops/test_sliding_window_attention.cpp b/tests/ops/test_sliding_window_attention.cpp
+index 6cec5b05cb699516ffd1e4c26593bbef5fb057de..10e2eb469f095a22be4f2b043312b00b11fae086 100644
+--- a/tests/ops/test_sliding_window_attention.cpp
++++ b/tests/ops/test_sliding_window_attention.cpp
+@@ -119,6 +119,7 @@ CyclicKVCacheLayerView make_context_view(int window, DeviceBuffer& k, DeviceBuff
+ enum class InputProfile {
+     Random,
+     WindowBoundary,
++    WideBf16PaddedLane,
+ };
+ 
+ struct Profile {
+@@ -162,6 +163,20 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+         }
+     }
+ 
++    const bool padded_lane = profile == InputProfile::WideBf16PaddedLane;
++    if (padded_lane) {
++        // Preserve normal-sized score products while exposing the whole BF16 operand range.
++        for (auto& value : q) value = std::ldexp(value, 24);
++        for (auto& value : context_k) value = std::ldexp(value, -24);
++        for (auto& value : query_k) value = std::ldexp(value, -24);
++        for (auto& value : context_v) value = std::ldexp(value, 24);
++        for (auto& value : query_v) value = std::ldexp(value, 24);
++        // Physically present but inactive query columns must have no effect.
++        for (int i = valid_columns * g_kv_heads * kD; i < int(query_v.size()); ++i) {
++            query_v[i] = std::numeric_limits<float>::quiet_NaN();
++            query_k[i] = std::numeric_limits<float>::infinity();
++        }
++    }
+     round_to_bf16(q);
+     round_to_bf16(query_k);
+     round_to_bf16(query_v);
+@@ -179,10 +194,21 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+     const auto q_expected         = bf16_bits(q);
+     const auto query_k_expected   = bf16_bits(query_k);
+     const auto query_v_expected   = bf16_bits(query_v);
+-    const auto context_k_expected = bf16_bits(context_k);
+-    const auto context_v_expected = bf16_bits(context_v);
++    const int padded              = kWindow + (padded_lane ? 23 : 0);
++    const int lane                = padded_lane ? 1 : 0;
++    const auto physical_context   = [&](const std::vector<float>& values) {
++        if (!padded_lane) { return bf16_bits(values); }
++        std::vector<float> physical(std::size_t(lane + 1) * g_kv_heads * padded * kD, -37.f);
++        for (int head = 0; head < g_kv_heads; ++head) {
++            std::copy_n(values.data() + std::size_t(head) * kWindow * kD, kWindow * kD,
++                          physical.data() + (std::size_t(lane) * g_kv_heads + head) * padded * kD);
++        }
++        return bf16_bits(physical);
++    };
++    const auto context_k_expected = physical_context(context_k);
++    const auto context_v_expected = physical_context(context_v);
+     const std::vector<int> valid_expected{valid_columns};
+-    const std::vector<int> lane_expected{0};
++    const std::vector<int> lane_expected{lane};
+ 
+     DeviceBuffer d_q         = to_device(q_expected);
+     DeviceBuffer d_query_k   = to_device(query_k_expected);
+@@ -202,9 +228,11 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+     Tensor valid_tensor(d_valid.p, DType::I32, {1});
+     Tensor lane_tensor(d_lane.p, DType::I32, {1});
+     Tensor out_tensor(d_out.data(), DType::BF16, {kD, g_query_heads, tokens, 1});
+-    CyclicKVCacheLayerView context = make_context_view(kWindow, d_context_k, d_context_v);
++    CyclicKVCacheLayerView context = make_context_view(padded, d_context_k, d_context_v, lane + 1);
++    context.capacity               = kWindow;
+     const ops::SlidingWindowAttentionExecutionEnvelope envelope{
+-        0, static_cast<std::uint32_t>(envelope_max)};
++        context_length >= kWindow ? static_cast<std::uint32_t>(kWindow) : 0U,
++        static_cast<std::uint32_t>(envelope_max)};
+     const std::size_t workspace_bytes = ops::sliding_window_attention_workspace_capacity_bytes(
+         geometry(), kWindow, envelope, tokens, tokens, 1);
+     // Direct-route shapes need no split partials, so this is legitimately zero.
+@@ -246,12 +274,12 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+                              from_device<int>(d_valid, 1), valid_expected);
+     failures += verify_exact((label + " lane unchanged").c_str(), from_device<int>(d_lane, 1),
+                              lane_expected);
+-    failures +=
+-        verify_exact((label + " context k unchanged").c_str(),
+-                     from_device<std::uint16_t>(d_context_k, context_count), context_k_expected);
+-    failures +=
+-        verify_exact((label + " context v unchanged").c_str(),
+-                     from_device<std::uint16_t>(d_context_v, context_count), context_v_expected);
++    failures += verify_exact((label + " context k unchanged").c_str(),
++                             from_device<std::uint16_t>(d_context_k, context_k_expected.size()),
++                             context_k_expected);
++    failures += verify_exact((label + " context v unchanged").c_str(),
++                             from_device<std::uint16_t>(d_context_v, context_v_expected.size()),
++                             context_v_expected);
+     if (workspace.used() != 0 || workspace.peak_used() != workspace_bytes) {
+         std::cerr << label << ": workspace query/execution high-water mismatch\n";
+         ++failures;
+@@ -428,6 +456,9 @@ int main() {
+         failures += run_case(narrow, 2, 2048, InputProfile::WindowBoundary);
+         failures += run_batch_case(narrow);
+     }
++    const Profile causal_narrow{2048, ops::SlidingWindowMask::Causal};
++    failures += run_case(causal_narrow, 6, 8203, InputProfile::WideBf16PaddedLane, 8203, 3);
++    failures += run_case(causal_narrow, 7, 8203, InputProfile::Random);
+     try {
+         (void)ops::sliding_window_attention_workspace_capacity_bytes(geometry(), 2048,
+                                                                      capacity_envelope, 1, 9, 1);
+diff --git a/third_party/volta/NOTICE b/third_party/volta/NOTICE
+index 6dfc00d0876ab0d1b30fd80ed80df06e5ff18566..c63573adb46ed99ea4a0f1f28065c13e6f32eba5 100644
+--- a/third_party/volta/NOTICE
++++ b/third_party/volta/NOTICE
+@@ -16,3 +16,8 @@ The narrow NVFP4 decode and verification kernels and their device packing
+ adapt the Volta packed QPN fragment order and activation staging from
+ drcain1/ninfer-volta ccad49ba1236aeff0fc82e5d806bde1aa9250775,
+ src/ops/linear/kernels/volta/{packed.cuh,prepared_qpn.cuh,fused.cu}.
++
++The mapped 27B Q4 proposal head uses the quad-pair layout of
++src/ops/linear/topk/q4/v100/small.cu from the same ninfer-volta revision.
++The release adapter decodes group scales in FP32 and preserves its public
++BF16 input, mapped IDs and scratch contract.
