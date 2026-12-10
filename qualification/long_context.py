@@ -16,6 +16,8 @@ import measure
 DEPTHS = (131072, 32768, 65536)
 OUTPUT = 1000
 COPY_OUTPUT = 512
+COPY_PADDING_MARKER = "NINFER_COPY_BENCHMARK_PADDING"
+COPY_PADDING_START = 64  # Skip the original prompt's opening chat markers.
 MODE = {"27b": "mtp", "35b": "dflash2"}
 WIDTH = {"27b": 3, "35b": 7}
 ENGINES = {"stock": "ninfer-all", "volta": "ninfer-volta", "patched": "ninfer-volta-patch"}
@@ -43,7 +45,7 @@ def configure(folder, model, arm, args):
     flags[flags.index("--prefill-chunk") + 1] = str(args.prefill_chunk)
     if model == "35b":
         flags += ["--lookup-ngram", "8", "--lookup-draft-tokens", "7"]
-    if args.copy:
+    if args.copy and arm != "volta":
         flags.append("--assistant-prefill")
     if args.warm_cache:
         flags[flags.index("--no-prefix-reuse")] = "--prefix-reuse"
@@ -65,8 +67,7 @@ def token_digest(ids):
     return hashlib.sha256(json.dumps(ids, separators=(",", ":")).encode()).hexdigest()
 
 
-def copy_workload():
-    """Render a source-copy request with a partially written assistant reply."""
+def copy_messages():
     records = [
         f"def transform_{number}(value):\n    offset = {number + 17}\n"
         f"    return value * {number + 2} + offset\n\n"
@@ -74,20 +75,26 @@ def copy_workload():
     ]
     source = "".join(records)
     seed = "".join(records[:2]) + "def transform_2(value):\n    offset = 19"
-    padding_marker = "NINFER_COPY_BENCHMARK_PADDING"
     user = (
-        "Context for the file follows.\n\n" + padding_marker +
+        "Context for the file follows.\n\n" + COPY_PADDING_MARKER +
         "\n\nRepeat the following Python file exactly. Output only the file, with no "
         "explanation or Markdown fences. Preserve every space and newline.\n\n" + source
     )
+    return source, [{"role": "user", "content": user}, {"role": "assistant", "content": seed}]
+
+
+def copy_workload():
+    """Render a source-copy request with a partially written assistant reply."""
+    source, messages = copy_messages()
+    seed = messages[-1]["content"]
     rendered = measure.call("/apply-template", {
         "model": "bench", "reasoning_effort": "none",
         "chat_template_kwargs": {"enable_thinking": False},
-        "messages": [{"role": "user", "content": user}, {"role": "assistant", "content": seed}],
+        "messages": messages,
     })["prompt"]
     if not rendered.endswith(seed):
         raise ValueError("Copy prompt template did not preserve the assistant continuation")
-    before, after = rendered.split(padding_marker)
+    before, after = rendered.split(COPY_PADDING_MARKER)
 
     def tokenize(content, parse_special=True):
         return measure.call("/tokenize", {"model": "bench", "content": content,
@@ -110,25 +117,29 @@ def run(root, case, args, fixtures, rows):
     folder.mkdir()
     binary, flags = configure(folder, model, arm, args)
     failures = {}
+    donor_copy = args.copy and arm == "volta"
     output_limit = COPY_OUTPUT if args.copy else OUTPUT
     print(f"Loading {ENGINES[arm]} {model}", flush=True)
     with measure.server(binary, flags, folder):
-        copy = copy_workload() if args.copy else None
+        copy = copy_workload() if args.copy and arm != "volta" else None
         for depth in args.depths:
             try:
-                fixture = fixtures[model, depth]
+                fixture = (args.donor_copy if donor_copy else fixtures)[model, depth]
                 ids = fixture["ids"]
                 if len(ids) != depth or token_digest(ids) != fixture["token_sha256"]:
                     raise ValueError(f"Bad fixture for {model} {depth}")
                 if copy is not None:
                     before, after, expected_copy = copy
-                    padding_start = 64  # Skip the original prompt's opening chat markers.
                     padding_tokens = depth - len(before) - len(after)
-                    if padding_tokens < 0 or padding_tokens + padding_start > depth:
+                    if padding_tokens < 0 or padding_tokens + COPY_PADDING_START > depth:
                         raise ValueError(f"Copy source does not fit the {depth}-token fixture")
-                    ids = before + ids[padding_start:padding_start + padding_tokens] + after
+                    ids = before + ids[COPY_PADDING_START:COPY_PADDING_START + padding_tokens] + after
                 digest = token_digest(ids)
-                if arm == "volta":
+                if donor_copy:
+                    endpoint = "/v1/messages"
+                    body = fixture["body"]
+                    expected_copy = fixture["expected_copy"]
+                elif arm == "volta":
                     endpoint = "/v1/chat/completions"
                     body = fixture["body"]
                 else:
@@ -161,15 +172,23 @@ def run(root, case, args, fixtures, rows):
                            finish=done["result"]["finish_reason"],
                            client_decode_tps=(row["output"] - 1) / (row["wall_s"] - row["ttft_s"]),
                            speculative=speculation, endpoint=endpoint)
-                if copy is not None:
+                short_donor_copy = (
+                    donor_copy and model == "27b" and row["finish"] == "stop_token"
+                    and 2 < row["output"] <= output_limit and bool(row["text"])
+                    and expected_copy.startswith(row["text"])
+                )
+                if short_donor_copy:
+                    # The donor counts its terminal token in the reported completion length.
+                    row["client_decode_tps"] = (row["output"] - 2) / (row["wall_s"] - row["ttft_s"])
+                if args.copy:
                     row["copy"] = {
                         "expected_text_sha256": hashlib.sha256(expected_copy.encode()).hexdigest(),
                         "exact_match": row["text"] == expected_copy,
                         "matched_prefix_chars": len(os.path.commonprefix((row["text"], expected_copy))),
                         "expected_chars": len(expected_copy),
-                        "rounds": speculation["ngram_rounds"],
-                        "drafted_tokens": speculation["ngram_drafted_tokens"],
-                        "accepted_tokens": speculation["ngram_accepted_tokens"],
+                        "rounds": speculation.get("ngram_rounds"),
+                        "drafted_tokens": speculation.get("ngram_drafted_tokens"),
+                        "accepted_tokens": speculation.get("ngram_accepted_tokens"),
                     }
                 if args.warm_cache:
                     intervals = decode_intervals(events, done)
@@ -182,8 +201,9 @@ def run(root, case, args, fixtures, rows):
                 print(f"{case} {depth}: {row['prefill_tps']:.2f} prefill, {row['client_decode_tps']:.2f} "
                       f"client decode tok/s, {row['output']} output, {speculation['rounds']} rounds",
                       flush=True)
-                if (row["prompt_tokens"], row["output"], row["backend"], row["finish"], row["tokens_sha256"]) != (
-                        depth, output_limit, expected, "output_limit", digest):
+                if (row["prompt_tokens"], row["backend"], row["tokens_sha256"]) != (depth, expected, digest):
+                    raise ValueError(f"Prompt or backend proof mismatch at {folder / str(depth)}")
+                if (row["output"], row["finish"]) != (output_limit, "output_limit") and not short_donor_copy:
                     raise ValueError(f"Generation or token proof mismatch at {folder / str(depth)}")
                 cache_ok = row["cached"] >= depth - 512 if args.warm_cache else row["cached"] == 0
                 if not cache_ok or row["cached"] + row["computed"] != depth:
@@ -196,14 +216,17 @@ def run(root, case, args, fixtures, rows):
                     (policy, startup["speculative_draft_window"], startup["proposal_head"]) !=
                         ("adaptive", WIDTH[model], head)):
                     raise ValueError(f"Speculation was not verified at {folder / str(depth)}")
-                if copy is not None:
+                if args.copy:
                     stats = row["copy"]
-                    if not (stats["rounds"] > 0 and 0 < stats["accepted_tokens"] <= stats["drafted_tokens"]):
-                        raise ValueError(f"No accepted n-gram drafts at {folder / str(depth)}")
-                    if not stats["exact_match"]:
+                    if not (stats["exact_match"] or short_donor_copy):
                         raise ValueError(f"Copy output differs from the source at {folder / str(depth)}")
-                    print(f"{case} {depth}: {stats['accepted_tokens']}/{stats['drafted_tokens']} "
-                          f"n-gram drafts accepted in {stats['rounds']} rounds", flush=True)
+                    if short_donor_copy:
+                        print(f"{case} {depth}: exact {row['output'] - 1}-token copy before the stop token", flush=True)
+                    if arm != "volta":
+                        if not (stats["rounds"] and 0 < stats["accepted_tokens"] <= stats["drafted_tokens"]):
+                            raise ValueError(f"No accepted n-gram drafts at {folder / str(depth)}")
+                        print(f"{case} {depth}: {stats['accepted_tokens']}/{stats['drafted_tokens']} "
+                              f"n-gram drafts accepted in {stats['rounds']} rounds", flush=True)
                 rows.append(row)
             except Exception as exc:
                 failures[str(depth)] = str(exc)
@@ -229,12 +252,19 @@ def main():
     parser.add_argument("--draft-min-p", type=float, help="set the confidence floor for the 35B release arms")
     parser.add_argument("--warm-cache", action="store_true", help="prime each prompt and measure its repeat")
     parser.add_argument("--copy", action="store_true",
-                        help="measure a 512-token source copy with accepted n-gram drafts")
+                        help="measure a 512-token source copy")
+    parser.add_argument("--donor-copy-fixtures", type=Path, nargs="+", default=(),
+                        help="donor Messages requests from donor_tokens.py --long-context-copy")
     args = parser.parse_args()
     if args.cases is None:
         args.cases = COPY_CASES if args.copy else CASES
-    if args.copy and any(case.endswith("-volta") for case in args.cases):
-        parser.error("--copy requires a release arm with per-request n-gram counters")
+    args.donor_copy = {}
+    for path in args.donor_copy_fixtures:
+        with gzip.open(path, "rt") as stream:
+            args.donor_copy.update({(row["model"], row["target_prompt_tokens"]): row for row in json.load(stream)})
+    if args.copy and any((case.split("-")[0], depth) not in args.donor_copy
+                         for case in args.cases if case.endswith("-volta") for depth in args.depths):
+        parser.error("donor copy cases require --donor-copy-fixtures for every selected model and depth")
     if args.prefill_chunk < 1:
         parser.error("--prefill-chunk must be positive")
     if args.draft_min_p is not None and not 0 <= args.draft_min_p <= 1:

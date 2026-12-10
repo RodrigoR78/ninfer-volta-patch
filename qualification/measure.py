@@ -183,7 +183,10 @@ def request(folder,endpoint,body,ids=None,label="request",*,timeout=600):
                     if not raw.startswith(b"data:") or raw[5:].strip()==b"[DONE]": continue
                     event=json.loads(raw[5:])
                     if event.get("error"): raise RuntimeError(event["error"])
-                    for choice in event.get("choices",[]):
+                    choices = event.get("choices", [])
+                    if event.get("type") == "content_block_delta" and event["delta"]["type"] == "text_delta":
+                        choices = [{"text": event["delta"]["text"]}]
+                    for choice in choices:
                         delta = choice.get("delta",{})
                         piece = choice.get("text") or delta.get("content") or delta.get("reasoning_content")
                         if piece:

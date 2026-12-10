@@ -190,10 +190,15 @@ linked measurement files together. When retaining earlier stock or donor
 controls, label their settings and preserve the matched prompt token IDs
 and output lengths.
 
-For changes to decode or speculative drafting, also refresh the copy-decode
-column with `qualification/long_context.py --copy` using the same prompt
-depths. Retain the source-match check and accepted n-gram counters with the
-timings.
+For changes to decode or speculative drafting, also refresh the affected copy
+rates with `qualification/long_context.py --copy` using the same prompt depths.
+Retain prompt and output fingerprints, accepted n-gram counters where exposed,
+and the timings. Prepare the archived donor's Messages requests on the host
+using the donor build, bundle and corresponding model artifact. Run
+`python3 qualification/donor_tokens.py BUILD BUNDLE ARTIFACT --long-context-copy 27b --ids .work/copy-27b.json.gz`
+and repeat for `35b` with `qwen4_35b_a3b.ninfer` and `.work/copy-35b.json.gz`.
+The fixture probe uses the donor request parser and frontend to verify the
+token sequence before streaming the benchmark.
 
 ## Refresh against a later release
 

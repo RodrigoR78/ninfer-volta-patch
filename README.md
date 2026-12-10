@@ -6,20 +6,20 @@ The patch adds dense INT8 prefill for Qwen3.8-27B, sparse FP8 prefill for Qwen4-
 
 ## Long-context benchmark
 
-Each prose cell reports **prefill / decode** in tokens per second on one 32 GiB Tesla PG500-216. For the prose comparison, each engine ran one cold request per model and depth with identical input token IDs, CUDA Graphs, one active sequence, a 133,120-token context limit, and exactly 1,000 output tokens. Prefill uses the engine's logged compute time. Decode measures the client interval after the first streamed text through stream completion.
+Each cell reports **prefill / decode / copy** in tokens per second on one 32 GiB Tesla PG500-216. Prefill and decode come from a 1,000-token prose generation. All cold requests use one active sequence, CUDA Graphs, and a 133,120-token context limit. Prefill uses the engine's logged compute time. Decode and copy rates measure the client interval from first streamed text to completion.
 
 The current patched runs used chunk 4096 on both models. The 27B runs used adaptive MTP K3 with the optimized head. The 35B runs used adaptive DFlash2 K7 with the indexed head, confidence floor 0.5, and eight-token context lookup with up to seven drafts. The retained stock and donor controls used chunk 2048 and the full 35B proposal head. [Configuration experiments](results/configuration-parity.md)
 
-| Model | Prompt tokens | `ninfer-volta` control | `ninfer-all` control | `ninfer-volta-patch` current | Patched copy decode, tok/s |
-|---|---:|---:|---:|---:|---:|
-| 27B | 32,768 | 836.42 / 51.66 | 292.14 / 14.12 | 825.90 / 48.26 | 10.40 |
-| 27B | 65,536 | 741.14 / 51.32 | 264.67 / 14.21 | 729.23 / 48.43 | 10.32 |
-| 27B | 131,072 | 603.17 / 42.72 | 224.16 / 12.31 | 593.73 / 43.46 | 10.07 |
-| 35B | 32,768 | 3,308.36 / 125.79 | 2,159.33 / 86.85 | 3,032.21 / 110.46 | 327.18 |
-| 35B | 65,536 | 3,115.85 / 117.86 | 2,137.04 / 82.87 | 2,960.56 / 105.66 | 320.56 |
-| 35B | 131,072 | 2,889.66 / 113.49 | 2,098.21 / 81.82 | 2,791.64 / 106.17 | 306.07 |
+| Model | Prompt tokens | `ninfer-volta` control | `ninfer-all` control | `ninfer-volta-patch` current |
+|---|---:|---:|---:|---:|
+| 27B | 32,768 | 836.42 / 51.66 / 93.31† | 292.14 / 14.12 / 64.66 | 825.90 / 48.26 / 10.40 |
+| 27B | 65,536 | 741.14 / 51.32 / 87.80 | 264.67 / 14.21 / 61.68 | 729.23 / 48.43 / 10.32 |
+| 27B | 131,072 | 603.17 / 42.72 / 77.32 | 224.16 / 12.31 / 56.30 | 593.73 / 43.46 / 10.07 |
+| 35B | 32,768 | 3,308.36 / 125.79 / 451.52 | 2,159.33 / 86.85 / 326.36 | 3,032.21 / 110.46 / 327.18 |
+| 35B | 65,536 | 3,115.85 / 117.86 / 437.74 | 2,137.04 / 82.87 / 318.87 | 2,960.56 / 105.66 / 320.56 |
+| 35B | 131,072 | 2,889.66 / 113.49 / 422.35 | 2,098.21 / 81.82 / 306.78 | 2,791.64 / 106.17 / 306.07 |
 
-**Copy decode** uses a separate cold request that seeds the assistant with the opening of a Python file and asks it to continue the copy. It uses the prompt depths above and requires exactly 512 output tokens matching the source. The 27B path uses a 12-token minimum match and drafts up to 15 tokens. The 35B path uses eight-token context lookup and drafts up to seven tokens. The linked measurements include the drafted and accepted counts. [Copy measurements and output checks](results/sm70-decode/long-context-copy.json)
+**Copy** uses a separate cold request that seeds the assistant with the opening of a Python file and asks it to continue the copy. At each depth the engines receive identical input token IDs and a 512-token output limit. On 27B, stock and patched use a 12-token minimum match and draft up to 15 tokens. The archived 27B donor runs the workload with adaptive MTP because that build lacks a 27B copy drafter. All three 35B runs use eight-token context lookup with up to seven drafts. The dagger (†) marks the 27B donor’s 32,768-token run, which copied 310 tokens exactly before stopping. All other requests copied the full 512 tokens. The release builds report n-gram counts, and the donor reports aggregate speculation counts. [Copy measurements and output checks](results/sm70-decode/long-context-copy.json)
 
 The 27B donor uses a repack of the same weights. The 35B donor uses its archived neroued weights and embedded table. Both `ninfer-all` builds use the same 35B WaveCut artifact with an attached DFlash2 drafter and the external IQ4_NL table in RAM. [Per-request timings, prompt fingerprints, and launch flags](results/sm70-decode/long-context.json)
 
@@ -75,7 +75,7 @@ python3 qualification/window.py .work/runs/long-context-current -- \
     --cases 27b-patched 35b-patched --prefill-chunk 4096 --indexed-draft-head --draft-min-p 0.5
 ```
 
-For the copy column, use a new evidence directory, set `--cases 35b-patched 27b-patched`, and add `--copy --depths 32768 65536 131072`. The runner checks source fidelity and accepted n-gram drafts for every request.
+For each copy run, use a new evidence directory and add `--copy --depths 32768 65536 131072`. Use the patched settings above with `--cases 35b-patched 27b-patched`. For stock, use `--cases 35b-stock 27b-stock --stock .work/stock-v5` with the default chunk and proposal settings. For the donor, use `--cases 35b-volta 27b-volta` with those defaults and pass the prepared Messages fixtures via `--donor-copy-fixtures`. [Donor fixture preparation](AGENTS.md#refresh-the-readme-benchmarks)
 
 For warm replay, give each run a new evidence directory and add `--warm-cache`. To reproduce the retained controls, use `--cases 27b-stock 35b-stock 27b-volta 35b-volta` with the default chunk and proposal settings and pass the stock build as `--stock .work/baseline`.
 

@@ -62,3 +62,8 @@ The cold source-copy requests require 512 tokens matching the source and
 accepted n-gram drafts. The results record the client decode rate and draft
 counts for the 27B copy drafter and 35B context lookup.
 [Copy-decode measurements](results/sm70-decode/long-context-copy.json)
+
+Measured the stock and archived donor copy workloads at the same three depths
+and included copy speed in each engine's README cell. The 27B donor uses its
+adaptive MTP path for this workload, and its 32K request stopped after an exact
+310-token prefix. The 35B donor uses context lookup.
