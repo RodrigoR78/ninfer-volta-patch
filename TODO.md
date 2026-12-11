@@ -59,7 +59,7 @@ its NVFP4 weights and embedded `nf4_g16_e4m3fn` PLE table. The patched server
 currently routes the donor's `Qwen4MoeForCausalLM` artifact to the Qwen3.5 loader,
 which rejects `attention_bias` during startup. The Qwen4 table reader also
 lacks the embedded NF4 format. The failed startup is recorded in
-`.work/runs/neroued-patched-gpu/ordinary-loader.log`. [Artifact provenance](results/artifact-provenance.json) · [Loader probe](results/sm70-decode/carbon-review/measurements.json)
+`.work/runs/neroued-patched-gpu/ordinary-loader.log`. [Artifact provenance](results/artifact-provenance.json) · [Loader probe](results/sm70-decode/q4-matched.json)
 
 1. Add dispatch and tensor binding for the donor artifact, including its
    DFlash2 head bindings. Read the embedded NF4 table from the original artifact

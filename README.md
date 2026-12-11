@@ -95,7 +95,7 @@ The build targets native SM70 with PTX disabled. The server binary is `.work/nin
 
 ## Reproduce the long-context benchmark
 
-Build stock and patched from the pinned release as described in [AGENTS.md](AGENTS.md). The stock build is `.work/stock-v5` in the commands below. The 35B runs load the same non-abliterated Q4 artifact through `--dflash35`, which defaults to the host's WaveCut `UD-Q4_K_M` with DFlash2 attached. Use the pinned [prompt token fixtures](qualification/long-context-prompts.json.gz).
+The recorded 35B tables ran the verified stock build `.work/stock-v5` (`4a901daf…`, [build manifest](results/sm70-decode/carbon-review/build.json)) and the patched 35B build `.work/copy35-prose-final-build` (`369cbb7b…`, [matched Q4 evidence](results/sm70-decode/q4-matched.json)). The recorded 27B patched tables ran `.work/copy27-trial-build` (`f4f31365…`, [27B build ledger](results/sm70-decode/long-context.json)). When reproducing from fresh builds created with [AGENTS.md](AGENTS.md) or the build commands above, substitute `.work/baseline` for `--stock` and `.work/patched` (or `.work/ninfer-all-sm70`) for `--patched`. The 35B runs load the same non-abliterated Q4 artifact through `--dflash35`, which defaults to the host's WaveCut `UD-Q4_K_M` with DFlash2 attached. Use the pinned [prompt token fixtures](qualification/long-context-prompts.json.gz).
 
 ```bash
 for mode in cold copy warm; do
@@ -103,14 +103,14 @@ for mode in cold copy warm; do
   if [[ $mode == copy ]]; then mode_args+=(--copy); fi
   if [[ $mode == warm ]]; then mode_args+=(--warm-cache); fi
   python3 qualification/window.py ".work/runs/q4-$mode" -- \
-    python3 qualification/long_context.py --stock .work/stock-v5 --patched .work/ninfer-all-sm70 \
+    python3 qualification/long_context.py --stock .work/stock-v5 --patched .work/copy35-prose-final-build \
       --cases 35b-stock 35b-patched --depths 32768 65536 131072 \
       --prefill-chunk 4096 --indexed-draft-head --draft-min-p 0.5 --kv-dtype fp8 "${mode_args[@]}" || break
 done
 ```
 
-FP8 with the indexed head is the runner default for 35B. For the 64K head and KV experiments, use `--cases 35b-patched --depths 65536 --output-tokens 2000` with the same profile. Use `--full-draft-head` for full-head runs and `--kv-dtype int8` for INT8 runs. Use a new evidence directory for each run.
+FP8 with the indexed head is the runner default for 35B. For the 64K head and KV experiments, use `--patched .work/copy35-prose-final-build --cases 35b-patched --depths 65536 --output-tokens 2000` with the same profile. Use `--full-draft-head` for full-head runs and `--kv-dtype int8` for INT8 runs. Use a new evidence directory for each run.
 
-For 27B, use `--cases 27b-patched --prefill-chunk 4096` or `--cases 27b-stock 27b-volta --prefill-chunk 2048`. Pass the [prepared donor Messages fixtures](AGENTS.md#refresh-the-readme-benchmarks) for donor copy runs. Use a new evidence directory and add `--copy` or `--warm-cache` for each workload.
+For 27B, use `--patched .work/copy27-trial-build --cases 27b-patched --prefill-chunk 4096` or `--stock .work/stock-v5 --cases 27b-stock 27b-volta --prefill-chunk 2048`. Pass the [prepared donor Messages fixtures](AGENTS.md#refresh-the-readme-benchmarks) for donor copy runs. Use a new evidence directory and add `--copy` or `--warm-cache` for each workload.
 
 The wrapper takes an idle PG500 window and verifies the original llama-swap profile with a generation check after the run.

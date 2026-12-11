@@ -3346,6 +3346,13 @@
     "bytes": 23719715844
   },
   "raw_evidence": ".work/runs/matched-q4-readme",
+  "raw_evidence_trees": {
+    "primary_readme_runs": ".work/runs/matched-q4-readme",
+    "patched_32k_cold_and_copy": ".work/runs/q4-weight-comparison",
+    "patched_64k_int8_full": ".work/runs/matched-q4-int8-full",
+    "donor_q4_compatibility_probe": ".work/runs/q4-donor-compatibility",
+    "patched_neroued_compatibility_probe": ".work/runs/neroued-patched-gpu"
+  },
   "service_restored": true,
   "live_cache_profiles": {
     "27b": {
@@ -3443,6 +3450,87 @@
       ],
       "optimized_head_layout": "full vocabulary required",
       "raw_evidence": ".work/runs/q4-donor-compatibility/console.log"
+    },
+    "patched_neroued_compatibility_probe": {
+      "binary": "/models/ninfer-volta-patch/.work/copy35-prose-final-build/apps/ninfer-serve",
+      "binary_sha256": "369cbb7bf30cefe6fd55675cc0602318ee722e9f465638507f2f1b17eb61259d",
+      "artifact": "/models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer",
+      "artifact_sha256": "7bc003cc38e087cd948caba1e297236577c14c076fbd853503aee3589530c072",
+      "artifact_architecture": "Qwen4MoeForCausalLM",
+      "embedded_ple_table_format": "nf4_g16_e4m3fn",
+      "ordinary_loader_probe": {
+        "argv": [
+          "/models/ninfer-volta-patch/.work/copy35-prose-final-build/apps/ninfer-serve",
+          "/models/engine/drcain1-ninfer-volta/artifacts/qwen4_35b_a3b.ninfer",
+          "--model-id",
+          "neroued-loader-probe",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "8192",
+          "--max-concurrency",
+          "1",
+          "--kv-dtype",
+          "fp8",
+          "--spec",
+          "none",
+          "--no-prefix-reuse"
+        ],
+        "exit_code": 1,
+        "startup_error": "Qwen3.5 config: text config: unknown member attention_bias",
+        "raw_evidence": ".work/runs/neroued-patched-gpu/ordinary-loader.log"
+      },
+      "dflash2_probe": {
+        "argv": [
+          "/models/ninfer-volta-patch/.work/copy35-prose-final-build/apps/ninfer-serve",
+          "/models/engine/iamwavecut-ninfer-all/bench-runs/ninfer-volta-20261208/artifacts/qwen4/qwen4_35b_a3b.ninfer",
+          "--model-id",
+          "bench",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "133120",
+          "--max-concurrency",
+          "1",
+          "--prefill-chunk",
+          "4096",
+          "--spec",
+          "dflash2",
+          "--cuda-graph",
+          "--kv-dtype",
+          "fp8",
+          "--request-log-jsonl",
+          "/models/ninfer-volta-patch/.work/runs/neroued-patched-gpu/35b-patched/requests.jsonl",
+          "--device-profile-path",
+          "/models/ninfer-volta-patch/.work/runs/neroued-patched-gpu/35b-patched/profile.json",
+          "--kv-capacity",
+          "133120",
+          "--kv-resident",
+          "all",
+          "--no-prefix-reuse",
+          "--draft-tokens",
+          "7",
+          "--full-draft-head",
+          "--vision",
+          "--adaptive-mtp",
+          "--draft-min-p",
+          "0.5",
+          "--lookup-ngram",
+          "8",
+          "--lookup-draft-tokens",
+          "7"
+        ],
+        "environment": {
+          "NINFER_PREFILL_ALIGN": "0"
+        },
+        "exit_code": 1,
+        "startup_error": "--draft-min-p requires Qwen3.8-Flash-Next or dense Qwen4 drafts or a DSpine drafter of Gemma 4, Flint, DeepSeek-V4.1 or Inkling 2",
+        "raw_evidence": ".work/runs/neroued-patched-gpu/35b-patched/console.log"
+      }
     }
   }
 }
