@@ -1,4 +1,4 @@
-From ae2787ee353e5789854f49e8a98e06f09444a888 Mon Sep 17 00:00:00 2001
+From d0f698a270a50e1e918e414394147532db2fb4a8 Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 07:23:33 +0000
 Subject: [PATCH] D1: SM70 tensor-core split partials for the window-2048 GQA
@@ -26,9 +26,9 @@ frame changes and FP32-replayed tiles).
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../sliding_window/launch.cu                  |  36 +-
- .../sliding_window/sm70_swa_hmma.cuh          | 509 ++++++++++++++++++
- tests/ops/test_sliding_window_attention.cpp   |  34 ++
- 3 files changed, 573 insertions(+), 6 deletions(-)
+ .../sliding_window/sm70_swa_hmma.cuh          | 570 ++++++++++++++++++
+ tests/ops/test_sliding_window_attention.cpp   | 100 +++
+ 3 files changed, 700 insertions(+), 6 deletions(-)
  create mode 100644 src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh
 
 diff --git a/src/ops/softmax_attention/sliding_window/launch.cu b/src/ops/softmax_attention/sliding_window/launch.cu
@@ -100,10 +100,10 @@ index 0c748b1d4f0fb52127a3e74cf691d1537a524a20..1c07b0b3375f7932c13be55f388dfe42
  #endif
 diff --git a/src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh b/src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh
 new file mode 100644
-index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5887b9fa2
+index 0000000000000000000000000000000000000000..e2af69a5e3fb3e80fe4e2eae0dd702e3b2c831fa
 --- /dev/null
 +++ b/src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh
-@@ -0,0 +1,509 @@
+@@ -0,0 +1,570 @@
 +#pragma once
 +
 +// Volta (SM70) causal sliding-window split partials for 16 query heads over 2 KV heads (the
@@ -120,17 +120,18 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +//  * Operands are converted to FP16 after a power-of-two shift: one per warp for Q, one per tile
 +//    for K and one per tile for V, chosen from the largest BF16 exponent so FP16's 33-binade
 +//    window sits at the top of the data. Power-of-two shifts are exact, so the tensor-core products
-+//    equal the BF16 products; scores are shifted back exactly. A tile (or the Q block) with any
-+//    value that still does not round-trip (a binade spread beyond FP16's window, a shift beyond
-+//    +-60, Inf, NaN) recomputes its scores and P x V in FP32 from the original BF16 operands.
-+//  * The P x V accumulator carries the current V tile's shift as its frame; a frame change folds
-+//    into the softmax rescale factor, FP32-replayed tiles add in the current frame, and the output
-+//    removes the frame once.
++//    equal the BF16 products; scores and P x V tile products are shifted back exactly. A tile (or
++//    the Q block) with any value that still does not round-trip (a binade spread beyond FP16's
++//    window, a shift beyond +-60, Inf, NaN) recomputes its scores and P x V in FP32 from the
++//    original BF16 operands.
++//  * The running P x V accumulator stays in the original unscaled FP32 range across tiles, so
++//    neither tile-to-tile V exponent jumps nor FP32-replayed tiles can overflow or underflow from
++//    an intermediate scaling frame.
 +//  * Scores are the FP32 dot times `scale`; probabilities use the release's exp2 form and running
 +//    maximum/factor rules. The normalizer sums the unrounded FP32 probabilities while P x V uses
-+//    their BF16 rounding, as the release does. Those BF16 probabilities are multiplied by 2^14
-+//    before the FP16 conversion (exact for every probability >= 2^-31), and the accumulator is
-+//    scaled back by the same power of two on output.
++//    their BF16 rounding, as the release does. Exact FP16-representable BF16 probabilities (>= 2^-31)
++//    are scaled by 2^14 for HMMA and unscaled per tile; any nonzero probability below 2^-31 (or
++//    non-finite) is omitted from HMMA and accumulated in FP32 from the exact staged V tile.
 +//  * Statistics and partial accumulators use the release's layout, units and split ownership
 +//    (the last active split also owns the live query columns).
 +
@@ -223,6 +224,26 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +    return v;
 +}
 +
++__device__ __forceinline__ unsigned warp_or(unsigned v) {
++#pragma unroll
++    for (int o = 16; o > 0; o >>= 1) v |= __shfl_xor_sync(0xffffffffu, v, o);
++    return v;
++}
++
++// BF16 has 7 mantissa bits and FP16 keeps at least 7 bits down to 2^-17, so scaling a BF16
++// probability in [2^-31, 1] by 2^14 round-trips through FP16 exactly.
++inline constexpr int kPShift      = 14;
++inline constexpr float kPScale    = 16384.f;
++inline constexpr float kPMinExact = 0x1p-31f;
++
++__device__ __forceinline__ bool p_is_fp16_exact(float p) {
++    return p == 0.f || (p >= kPMinExact && p <= 1.f);
++}
++
++__device__ __forceinline__ float p_for_hmma(float p) {
++    return (p >= kPMinExact && p <= 1.f) ? (p * kPScale) : 0.f;
++}
++
 +// Power-of-two shift that puts the largest exponent at FP16's top binade (2^15), so the FP16
 +// window covers the 33 binades below it. Clamped to +-60: every product of two shifts, and every
 +// frame change, stays a normal FP32 power of two; data that needs more fails exactness and
@@ -303,8 +324,6 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +    constexpr int Threads      = kThreads;
 +    constexpr int ChunksPerKey = D / 8;
 +    constexpr float Log2E      = 1.4426950408889634f;
-+    constexpr float PScale     = 16384.f;
-+    constexpr float PUnscale   = 1.f / 16384.f;
 +    const float NegInf         = -CUDART_INF_F;
 +
 +    extern __shared__ __align__(16) unsigned char swa70_smem[];
@@ -399,8 +418,6 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +        for (int i = 0; i < 8; ++i) o[cb][i] = 0.f;
 +    }
 +    float m_lo = NegInf, m_hi = NegInf, l_lo = 0.f, l_hi = 0.f;
-+    // o holds P x V in the frame 2^(14 + v_frame); FP32-replayed tiles add in the current frame.
-+    int v_frame = 0;
 +
 +    constexpr int PerThread = KeyBlock * ChunksPerKey / Threads;
 +    static_assert(PerThread * Threads == KeyBlock * ChunksPerKey);
@@ -483,7 +500,6 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                    mma_row_col(s1, a.x, a.y, b.x, b.y);
 +                    mma_row_col(s2, a.z, a.w, b.z, b.w);
 +                }
-+    #pragma unroll
 +                const float s_inv = q_inv * pow2f(-ks_shift);
 +#pragma unroll
 +                for (int i = 0; i < 8; ++i) s[i] = (s1[i] + s2[i]) * s_inv;
@@ -523,15 +539,13 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +            m_hi = new_hi;
 +            l_lo *= f_lo;
 +            l_hi *= f_hi;
-+            const float frame = exact ? pow2f(vs_shift - v_frame) : 1.f;
-+            if (exact) v_frame = vs_shift;
-+            const float of_lo = f_lo * frame, of_hi = f_hi * frame;
 +    #pragma unroll
 +            for (int cb = 0; cb < 4; ++cb) {
 +    #pragma unroll
-+                for (int i = 0; i < 8; ++i) o[cb][i] *= (i & 2) ? of_hi : of_lo;
++                for (int i = 0; i < 8; ++i) o[cb][i] *= (i & 2) ? f_hi : f_lo;
 +            }
 +
++            unsigned local_sub = 0u;
 +    #pragma unroll
 +            for (int i = 0; i < 8; ++i) {
 +                const bool hi = (i & 2) != 0;
@@ -542,26 +556,74 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                } else {
 +                    l_lo += p;
 +                }
-+                const int row = (i & 2) | c_row_lo;
-+                const int key = c_sel + (i & 1) + ((i >> 2) << 4);
-+                // The release's P x V probability is the BF16 rounding of p.
-+                p_w[row * kPStride + key] = __bfloat162float(__float2bfloat16_rn(p)) * PScale;
++                const int row      = (i & 2) | c_row_lo;
++                const int key      = c_sel + (i & 1) + ((i >> 2) << 4);
++                // The release's P x V probability is the BF16 rounding of p; keep it unscaled.
++                const float p_bf16 = __bfloat162float(__float2bfloat16_rn(p));
++                p_w[row * kPStride + key] = p_bf16;
++                if (!p_is_fp16_exact(p_bf16)) { local_sub |= (1u << key); }
 +            }
++            const unsigned sub_keys = warp_or(local_sub);
 +            __syncwarp();
 +
 +            if (exact) {
-+                const float* prow = p_w + r * kPStride;
++                const float* prow        = p_w + r * kPStride;
++                const float tile_unscale = pow2f(-kPShift - vs_shift);
++                float t[4][8];
++    #pragma unroll
++                for (int cb = 0; cb < 4; ++cb) {
++    #pragma unroll
++                    for (int i = 0; i < 8; ++i) t[cb][i] = 0.f;
++                }
 +    #pragma unroll
 +                for (int ks = 0; ks < KeyBlock / 4; ++ks) {
 +                    const float4 pv   = *reinterpret_cast<const float4*>(prow + ks * 4);
-+                    const unsigned a0 = half2_bits(pv.x, pv.y);
-+                    const unsigned a1 = half2_bits(pv.z, pv.w);
++                    const unsigned a0 = half2_bits(p_for_hmma(pv.x), p_for_hmma(pv.y));
++                    const unsigned a1 = half2_bits(p_for_hmma(pv.z), p_for_hmma(pv.w));
 +                    const half* vrow  = vcol + ks * 4 * kVStride;
 +    #pragma unroll
 +                    for (int cp = 0; cp < 2; ++cp) {
 +                        const uint4 b = *reinterpret_cast<const uint4*>(vrow + cp * 64);
-+                        mma_row_row(o[2 * cp], a0, a1, b.x, b.y);
-+                        mma_row_row(o[2 * cp + 1], a0, a1, b.z, b.w);
++                        mma_row_row(t[2 * cp], a0, a1, b.x, b.y);
++                        mma_row_row(t[2 * cp + 1], a0, a1, b.z, b.w);
++                    }
++                }
++    #pragma unroll
++                for (int cb = 0; cb < 4; ++cb) {
++    #pragma unroll
++                    for (int i = 0; i < 8; ++i) o[cb][i] = fmaf(t[cb][i], tile_unscale, o[cb][i]);
++                }
++                if (sub_keys != 0u && live) {
++                    const float v_inv = pow2f(-vs_shift);
++                    for (unsigned mask_j = sub_keys; mask_j != 0u; mask_j &= mask_j - 1u) {
++                        const int j      = __ffs(mask_j) - 1;
++                        const float p_lo = p_w[c_row_lo * kPStride + j];
++                        const float p_hi = p_w[(c_row_lo | 2) * kPStride + j];
++                        const bool do_lo = !p_is_fp16_exact(p_lo);
++                        const bool do_hi = !p_is_fp16_exact(p_hi);
++                        if (do_lo || do_hi) {
++                            const half* vj = v_s + j * kVStride;
++    #pragma unroll
++                            for (int cb = 0; cb < 4; ++cb) {
++                                const int base_col = (cb >> 1) * 64 + qp * 8 + (cb & 1) * 4 +
++                                                     (((lane >> 1) & 1) << 1);
++    #pragma unroll
++                                for (int half_idx = 0; half_idx < 2; ++half_idx) {
++                                    const int col  = base_col + (half_idx << 5);
++                                    const float v0 = __half2float(vj[col]) * v_inv;
++                                    const float v1 = __half2float(vj[col + 1]) * v_inv;
++                                    const int i0   = half_idx * 4;
++                                    if (do_lo) {
++                                        o[cb][i0]     = fmaf(p_lo, v0, o[cb][i0]);
++                                        o[cb][i0 + 1] = fmaf(p_lo, v1, o[cb][i0 + 1]);
++                                    }
++                                    if (do_hi) {
++                                        o[cb][i0 + 2] = fmaf(p_hi, v0, o[cb][i0 + 2]);
++                                        o[cb][i0 + 3] = fmaf(p_hi, v1, o[cb][i0 + 3]);
++                                    }
++                                }
++                            }
++                        }
 +                    }
 +                }
 +            } else if (live) {
@@ -577,7 +639,7 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                            sum = fmaf(p_w[row * kPStride + j],
 +                                       __bfloat162float(values[swa70::key_offset(temporary, kv, first_pos, mask, j) + col]), sum);
 +                        }
-+                        o[cb][i] += sum * pow2f(v_frame);
++                        o[cb][i] += sum;
 +                    }
 +                }
 +            }
@@ -586,7 +648,6 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +    }
 +
 +    if (!live) { return; }
-+    const float o_unscale = PUnscale * pow2f(-v_frame);
 +    l_lo = row_sum(l_lo);
 +    l_hi = row_sum(l_hi);
 +    if ((lane & 14) == 0) {
@@ -606,7 +667,7 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                            (((lane >> 1) & 1) << 1);
 +            *reinterpret_cast<float2*>(
 +                partial_acc + context_query_partial_index<Tokens, G>(head, col, token, split)) =
-+                make_float2(o[cb][i] * o_unscale, o[cb][i + 1] * o_unscale);
++                make_float2(o[cb][i], o[cb][i + 1]);
 +        }
 +    }
 +#endif
@@ -614,18 +675,21 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +
 +} // namespace ninfer::ops::detail
 diff --git a/tests/ops/test_sliding_window_attention.cpp b/tests/ops/test_sliding_window_attention.cpp
-index 10e2eb469f095a22be4f2b043312b00b11fae086..3d87c818fc5fc224cbfe345081949e8f135925ff 100644
+index 10e2eb469f095a22be4f2b043312b00b11fae086..78753a97b935a913ab04e0bc2252596ec9a0cef0 100644
 --- a/tests/ops/test_sliding_window_attention.cpp
 +++ b/tests/ops/test_sliding_window_attention.cpp
-@@ -120,6 +120,7 @@ enum class InputProfile {
+@@ -120,6 +120,10 @@ enum class InputProfile {
      Random,
      WindowBoundary,
      WideBf16PaddedLane,
 +    MixedBinades,
++    ProbabilityUnderflow,
++    ReplayRangeOverflow,
++    WideVFrameJump,
  };
  
  struct Profile {
-@@ -177,6 +178,23 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+@@ -177,6 +181,76 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
              query_k[i] = std::numeric_limits<float>::infinity();
          }
      }
@@ -646,10 +710,73 @@ index 10e2eb469f095a22be4f2b043312b00b11fae086..3d87c818fc5fc224cbfe345081949e8f
 +            }
 +        }
 +    }
++    if (profile == InputProfile::ProbabilityUnderflow) {
++        // Nonzero BF16 probability below 2^-31 (underflows FP16 even after * 2^14) paired with a
++        // large V row so its P x V contribution remains significant.
++        std::fill(q.begin(), q.end(), 0.0f);
++        std::fill(query_k.begin(), query_k.end(), 0.0f);
++        std::fill(query_v.begin(), query_v.end(), 0.0f);
++        std::fill(context_k.begin(), context_k.end(), 0.0f);
++        std::fill(context_v.begin(), context_v.end(), 0.0f);
++        for (int token = 0; token < tokens; ++token) {
++            for (int head = 0; head < g_query_heads; ++head) {
++                q[q_index(0, head, token)] = 1.0f;
++            }
++        }
++        const float underflow_key = tokens == 1 ? -352.0f : -384.0f;
++        for (int kv_head = 0; kv_head < g_kv_heads; ++kv_head) {
++            context_k[context_index(kWindow, 0, kv_head, 0)] = underflow_key;
++            for (int d = 0; d < kD; ++d) {
++                context_v[context_index(kWindow, d, kv_head, 0)] = std::ldexp(1.0f, 56);
++            }
++        }
++    }
++    if (profile == InputProfile::ReplayRangeOverflow) {
++        // V = 2^120 triggers FP32 replay; carrying a 2^14 probability factor into the replay would
++        // overflow FP32 before unscaling.
++        std::fill(q.begin(), q.end(), 0.0f);
++        std::fill(query_k.begin(), query_k.end(), 0.0f);
++        std::fill(query_v.begin(), query_v.end(), 0.0f);
++        std::fill(context_k.begin(), context_k.end(), 0.0f);
++        std::fill(context_v.begin(), context_v.end(), 0.0f);
++        for (int kv_head = 0; kv_head < g_kv_heads; ++kv_head) {
++            for (int d = 0; d < kD; ++d) {
++                context_v[context_index(kWindow, d, kv_head, 0)] = std::ldexp(1.0f, 120);
++            }
++        }
++    }
++    if (profile == InputProfile::WideVFrameJump) {
++        // Adjacent 32-key tiles are each individually FP16-exact (2^70 and 2^-40, shifts -55 and
++        // +55) within the same split; rescaling a shifted accumulator by 2^110 would overflow FP32.
++        std::fill(q.begin(), q.end(), 0.0f);
++        std::fill(query_k.begin(), query_k.end(), 0.0f);
++        std::fill(query_v.begin(), query_v.end(), 0.0f);
++        std::fill(context_k.begin(), context_k.end(), 0.0f);
++        std::fill(context_v.begin(), context_v.end(), 0.0f);
++        for (int kv_head = 0; kv_head < g_kv_heads; ++kv_head) {
++            for (int pos = 0; pos < kWindow; ++pos) {
++                const float val = ((pos / 32) % 2 == 0) ? std::ldexp(1.0f, 70)
++                                                        : std::ldexp(1.0f, -40);
++                for (int d = 0; d < kD; ++d) {
++                    context_v[context_index(kWindow, d, kv_head, pos)] = val;
++                }
++            }
++        }
++    }
      round_to_bf16(q);
      round_to_bf16(query_k);
      round_to_bf16(query_v);
-@@ -459,6 +477,22 @@ int main() {
+@@ -252,6 +326,9 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+         label += " envelope=[0," + std::to_string(envelope_max) + "]";
+     }
+     if (profile == InputProfile::WindowBoundary) label += " window-boundary";
++    if (profile == InputProfile::ProbabilityUnderflow) label += " probability-underflow";
++    if (profile == InputProfile::ReplayRangeOverflow) label += " replay-range-overflow";
++    if (profile == InputProfile::WideVFrameJump) label += " wide-v-frame-jump";
+ 
+     int failures =
+         valid_columns == 0
+@@ -459,6 +536,29 @@ int main() {
      const Profile causal_narrow{2048, ops::SlidingWindowMask::Causal};
      failures += run_case(causal_narrow, 6, 8203, InputProfile::WideBf16PaddedLane, 8203, 3);
      failures += run_case(causal_narrow, 7, 8203, InputProfile::Random);
@@ -669,9 +796,16 @@ index 10e2eb469f095a22be4f2b043312b00b11fae086..3d87c818fc5fc224cbfe345081949e8f
 +        failures += run_case(causal_narrow, tokens, 1500, InputProfile::MixedBinades, 1500,
 +                             (tokens + 1) / 2);
 +    }
++    // Focused numerical regressions: BF16 probabilities below FP16 range, large-V FP32 replay,
++    // and large tile-to-tile V exponent jumps within the same split.
++    for (const int tokens : {1, 4, 8}) {
++        failures += run_case(causal_narrow, tokens, 128, InputProfile::ProbabilityUnderflow);
++        failures += run_case(causal_narrow, tokens, 128, InputProfile::ReplayRangeOverflow);
++        failures += run_case(causal_narrow, tokens, 2047, InputProfile::WideVFrameJump);
++    }
      try {
          (void)ops::sliding_window_attention_workspace_capacity_bytes(geometry(), 2048,
                                                                       capacity_envelope, 1, 9, 1);
 -- 
-2.43.0
+2.53.0
 

@@ -17,16 +17,19 @@ the Q4 proposal head before their products. The kernel fell from 1,384 µs to
 window-2048 split route with 16 query heads over 2 KV heads at 1–8 query
 tokens and any ring occupancy. It replaces the scalar full-ring kernel and the
 release split kernel on that route. Q, K and V go to FP16 after exact
-power-of-two shifts, and any tile that still does not round-trip replays in
-FP32 from the BF16 operands. `NINFER_VOLTA_SWA_HMMA=0` restores the previous
-routing.
+power-of-two shifts, the running P × V accumulator stays in the original
+unscaled FP32 range, nonzero BF16 probabilities below `2^-31` accumulate in FP32
+from the staged V tile, and any non-representable tile replays in FP32 from the
+BF16 operands. `NINFER_VOLTA_SWA_HMMA=0` restores the previous routing.
 
 On full rings the kernel ran 2.0–4.3 times faster than the scalar kernel in
 paired op-test launches. In 35B DFlash2 decode, tokens/s rose 1.3–3.7% across
-the 8K, 32K, short-reasoning, 58-token and 1,894-token prompts, with identical
-generated text. The sliding-window test gained 112 cases, including a
-mixed-binade profile that exercises the FP32 replay, and the graph-crossing
-probe now recognizes the kernel. [D1 results](results/sm70-d1/README.md)
+the 8K, 32K, short-reasoning, 58-token and 1,894-token prompts, and 2.9–4.2%
+across 32K–128K cold/warm prose and 64K 2,000-token matched `UD-Q4_K_M` runs,
+with identical generated text. The sliding-window test gained 121 cases,
+including mixed-binade, probability-underflow, replay-range-overflow, and
+wide-V-frame-jump profiles, and the graph-crossing probe now recognizes the
+kernel. [D1 results](results/sm70-d1/README.md)
 
 ### 27B copy verification
 
