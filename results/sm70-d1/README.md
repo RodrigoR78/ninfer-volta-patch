@@ -26,11 +26,15 @@ against the README.
   tensor-core products therefore equal the BF16 products. Any tile (or Q block)
   that still does not round-trip, because of a binade spread beyond FP16's
   33-binade window, a shift beyond +-60, Inf or NaN, replays its scores and
-  P x V in FP32 from the original BF16 operands. The P x V accumulator carries
-  the V tile's shift as its frame; frame changes fold into the softmax rescale.
+  P x V in FP32 from the original BF16 operands. The P x V accumulator stays
+  in the release's numerical range: each tensor-core tile accumulates into a
+  zeroed temporary in the frame `2^(14 + V shift)`, folded in times
+  `2^-(14 + V shift)` exactly. A warp whose BF16 probabilities do not all
+  survive the `2^14`-scaled FP16 conversion replays that tile's P x V in FP32
+  (from unscaled probabilities and the original V).
 - Statistics and partials keep the release layout, units, split ownership and
   BF16 rounding of P for P x V.
-- `cuobjdump --dump-resource-usage`: `REG:156-160 STACK:0 LOCAL:0` for
+- `cuobjdump --dump-resource-usage`: `REG:177-178 STACK:0 LOCAL:0` for
   `T = 1..8` (dynamic shared memory up to 44.5 KB at `T = 8`).
 
 A first version used `T` warps per block and required exactly
@@ -42,10 +46,10 @@ data.
 
 ## Op test
 
-`test_sliding_window_attention` gains 112 cases: `T = 1..8` over contexts
+`test_sliding_window_attention` gains 144 cases: `T = 1..8` over contexts
 0, 1, 31, 33, 700, 2047, 2048, 2049 and 4133, partial valid columns, the
 `WideBf16PaddedLane` profile, and a new `MixedBinades` profile. `MixedBinades`
-steps V by `2^10` every 32 ring slots (accumulator frame changes) and places
+steps V by `2^10` every 32 ring slots (tiles folded in with different shifts) and places
 K/V values `2^-40` below the rest in every 97th slot (FP32-replayed tiles mixed
 with tensor-core tiles). All cases pass with HMMA=1 and HMMA=0.
 
@@ -121,3 +125,35 @@ Evidence: `crossing3-hmma1/`, `crossing3-hmma0/`.
   drafter's geometry was not checked.
 - `qwen4_exp/executor.cpp` still keeps the `w <= 6` / full-ring proposal graph
   split. D1 no longer needs it, so that split can be removed in a follow-up.
+
+## Review fixes (s-bed, PR #1)
+
+Two numerical cases from the review failed with the first version:
+
+- **Probability underflow.** A BF16 probability below about `2^-31` became 0
+  in the `2^14`-scaled FP16 conversion, though its product with a large V set
+  the output (reviewer case: reference 17.314, HMMA on returned 0). The warp now
+  replays that tile's P x V in FP32.
+- **Replay range.** The FP32 replay multiplied `2^14`-scaled probabilities in
+  the accumulator's frame by the original V and overflowed near BF16's top
+  (V = `2^120`: HMMA on returned infinity). The accumulator frame is gone; the
+  replay sums unscaled probabilities in the release's range.
+
+Both are op-test profiles now (`TinyProbability`, `HugeValue`, `T = 1..8`, 128
+and 700 history keys, 32 cases). `TinyProbability`'s output is one P x V term,
+so it carries the release's BF16 rounding of that probability on top of the
+output rounding; it uses a `2^-7` bound (`kSingleTermBf16Criterion`). The release
+kernel measures 0.52% on it, and both settings now return the same value.
+`HugeValue` uses the standard criterion. The suite passes with HMMA on and off
+(`review-fix/swa-test-h{1,0}.out`).
+
+35B DFlash2 after the fix (same setup as above, passes ordered 1, 0, 0, 1,
+identical text in all four):
+
+| Prompt | HMMA=0 | HMMA=1 | Change |
+|---|---|---|---|
+| 8K prose 1 | 98.58 | 99.83 | +1.3% |
+| 8K prose 2 | 102.50 | 105.63 | +3.1% |
+| Short reasoning | 210.67 | 212.26 | +0.8% |
+
+Evidence: `review-fix/z-d1f-pass*`.

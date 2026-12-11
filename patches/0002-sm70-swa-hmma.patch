@@ -1,4 +1,4 @@
-From ae2787ee353e5789854f49e8a98e06f09444a888 Mon Sep 17 00:00:00 2001
+From 59bd8ae4233b6fc47bdb5cf0d9d57496bcc0d664 Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 07:23:33 +0000
 Subject: [PATCH] D1: SM70 tensor-core split partials for the window-2048 GQA
@@ -26,9 +26,9 @@ frame changes and FP32-replayed tiles).
 Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
 ---
  .../sliding_window/launch.cu                  |  36 +-
- .../sliding_window/sm70_swa_hmma.cuh          | 509 ++++++++++++++++++
- tests/ops/test_sliding_window_attention.cpp   |  34 ++
- 3 files changed, 573 insertions(+), 6 deletions(-)
+ .../sliding_window/sm70_swa_hmma.cuh          | 521 ++++++++++++++++++
+ tests/ops/test_sliding_window_attention.cpp   |  81 ++-
+ 3 files changed, 631 insertions(+), 7 deletions(-)
  create mode 100644 src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh
 
 diff --git a/src/ops/softmax_attention/sliding_window/launch.cu b/src/ops/softmax_attention/sliding_window/launch.cu
@@ -100,10 +100,10 @@ index 0c748b1d4f0fb52127a3e74cf691d1537a524a20..1c07b0b3375f7932c13be55f388dfe42
  #endif
 diff --git a/src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh b/src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh
 new file mode 100644
-index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5887b9fa2
+index 0000000000000000000000000000000000000000..d014e6770ddef6186983a65639735c726f308a51
 --- /dev/null
 +++ b/src/ops/softmax_attention/sliding_window/sm70_swa_hmma.cuh
-@@ -0,0 +1,509 @@
+@@ -0,0 +1,521 @@
 +#pragma once
 +
 +// Volta (SM70) causal sliding-window split partials for 16 query heads over 2 KV heads (the
@@ -123,14 +123,14 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +//    equal the BF16 products; scores are shifted back exactly. A tile (or the Q block) with any
 +//    value that still does not round-trip (a binade spread beyond FP16's window, a shift beyond
 +//    +-60, Inf, NaN) recomputes its scores and P x V in FP32 from the original BF16 operands.
-+//  * The P x V accumulator carries the current V tile's shift as its frame; a frame change folds
-+//    into the softmax rescale factor, FP32-replayed tiles add in the current frame, and the output
-+//    removes the frame once.
++//  * The P x V accumulator stays in the release's numerical range. A tensor-core tile accumulates
++//    into a zeroed temporary in the frame 2^(14 + V shift), and that temporary is folded in times
++//    2^-(14 + V shift), exactly. FP32-replayed tiles add P x V from the original BF16 values.
 +//  * Scores are the FP32 dot times `scale`; probabilities use the release's exp2 form and running
 +//    maximum/factor rules. The normalizer sums the unrounded FP32 probabilities while P x V uses
 +//    their BF16 rounding, as the release does. Those BF16 probabilities are multiplied by 2^14
-+//    before the FP16 conversion (exact for every probability >= 2^-31), and the accumulator is
-+//    scaled back by the same power of two on output.
++//    for the FP16 conversion. A warp whose probabilities do not all round-trip (any nonzero one
++//    below about 2^-31) replays its P x V for that tile in FP32.
 +//  * Statistics and partial accumulators use the release's layout, units and split ownership
 +//    (the last active split also owns the live query columns).
 +
@@ -225,8 +225,8 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +
 +// Power-of-two shift that puts the largest exponent at FP16's top binade (2^15), so the FP16
 +// window covers the 33 binades below it. Clamped to +-60: every product of two shifts, and every
-+// frame change, stays a normal FP32 power of two; data that needs more fails exactness and
-+// replays in FP32.
++// fold of a tile into the accumulator, stays a normal FP32 power of two; data that needs more
++// fails exactness and replays in FP32.
 +inline constexpr int kMaxShift = 60;
 +__device__ __forceinline__ int fp16_shift(int emax) {
 +    return emax == 0 ? 0 : min(kMaxShift, max(-kMaxShift, 142 - emax));
@@ -399,8 +399,6 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +        for (int i = 0; i < 8; ++i) o[cb][i] = 0.f;
 +    }
 +    float m_lo = NegInf, m_hi = NegInf, l_lo = 0.f, l_hi = 0.f;
-+    // o holds P x V in the frame 2^(14 + v_frame); FP32-replayed tiles add in the current frame.
-+    int v_frame = 0;
 +
 +    constexpr int PerThread = KeyBlock * ChunksPerKey / Threads;
 +    static_assert(PerThread * Threads == KeyBlock * ChunksPerKey);
@@ -523,15 +521,13 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +            m_hi = new_hi;
 +            l_lo *= f_lo;
 +            l_hi *= f_hi;
-+            const float frame = exact ? pow2f(vs_shift - v_frame) : 1.f;
-+            if (exact) v_frame = vs_shift;
-+            const float of_lo = f_lo * frame, of_hi = f_hi * frame;
 +    #pragma unroll
 +            for (int cb = 0; cb < 4; ++cb) {
 +    #pragma unroll
-+                for (int i = 0; i < 8; ++i) o[cb][i] *= (i & 2) ? of_hi : of_lo;
++                for (int i = 0; i < 8; ++i) o[cb][i] *= (i & 2) ? f_hi : f_lo;
 +            }
 +
++            bool p_ok = true;
 +    #pragma unroll
 +            for (int i = 0; i < 8; ++i) {
 +                const bool hi = (i & 2) != 0;
@@ -545,24 +541,41 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                const int row = (i & 2) | c_row_lo;
 +                const int key = c_sel + (i & 1) + ((i >> 2) << 4);
 +                // The release's P x V probability is the BF16 rounding of p.
-+                p_w[row * kPStride + key] = __bfloat162float(__float2bfloat16_rn(p)) * PScale;
++                const float pb = __bfloat162float(__float2bfloat16_rn(p));
++                p_w[row * kPStride + key] = pb;
++                const float ps = pb * PScale;
++                p_ok &= __half2float(__float2half_rn(ps)) == ps;
 +            }
 +            __syncwarp();
 +
-+            if (exact) {
++            // The warp's rows take the tensor cores only if every probability survives FP16.
++            if (exact && __all_sync(0xffffffffu, p_ok)) {
++                float t[4][8];
++    #pragma unroll
++                for (int cb = 0; cb < 4; ++cb) {
++    #pragma unroll
++                    for (int i = 0; i < 8; ++i) t[cb][i] = 0.f;
++                }
 +                const float* prow = p_w + r * kPStride;
 +    #pragma unroll
 +                for (int ks = 0; ks < KeyBlock / 4; ++ks) {
 +                    const float4 pv   = *reinterpret_cast<const float4*>(prow + ks * 4);
-+                    const unsigned a0 = half2_bits(pv.x, pv.y);
-+                    const unsigned a1 = half2_bits(pv.z, pv.w);
++                    const unsigned a0 = half2_bits(pv.x * PScale, pv.y * PScale);
++                    const unsigned a1 = half2_bits(pv.z * PScale, pv.w * PScale);
 +                    const half* vrow  = vcol + ks * 4 * kVStride;
 +    #pragma unroll
 +                    for (int cp = 0; cp < 2; ++cp) {
 +                        const uint4 b = *reinterpret_cast<const uint4*>(vrow + cp * 64);
-+                        mma_row_row(o[2 * cp], a0, a1, b.x, b.y);
-+                        mma_row_row(o[2 * cp + 1], a0, a1, b.z, b.w);
++                        mma_row_row(t[2 * cp], a0, a1, b.x, b.y);
++                        mma_row_row(t[2 * cp + 1], a0, a1, b.z, b.w);
 +                    }
++                }
++                // t is P x V times 2^(14 + vs_shift); |14 + vs_shift| <= 74, so the fold is exact.
++                const float fold = PUnscale * pow2f(-vs_shift);
++    #pragma unroll
++                for (int cb = 0; cb < 4; ++cb) {
++    #pragma unroll
++                    for (int i = 0; i < 8; ++i) o[cb][i] = fmaf(t[cb][i], fold, o[cb][i]);
 +                }
 +            } else if (live) {
 +    #pragma unroll
@@ -577,7 +590,7 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                            sum = fmaf(p_w[row * kPStride + j],
 +                                       __bfloat162float(values[swa70::key_offset(temporary, kv, first_pos, mask, j) + col]), sum);
 +                        }
-+                        o[cb][i] += sum * pow2f(v_frame);
++                        o[cb][i] += sum;
 +                    }
 +                }
 +            }
@@ -586,7 +599,6 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +    }
 +
 +    if (!live) { return; }
-+    const float o_unscale = PUnscale * pow2f(-v_frame);
 +    l_lo = row_sum(l_lo);
 +    l_hi = row_sum(l_hi);
 +    if ((lane & 14) == 0) {
@@ -606,7 +618,7 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +                            (((lane >> 1) & 1) << 1);
 +            *reinterpret_cast<float2*>(
 +                partial_acc + context_query_partial_index<Tokens, G>(head, col, token, split)) =
-+                make_float2(o[cb][i] * o_unscale, o[cb][i + 1] * o_unscale);
++                make_float2(o[cb][i], o[cb][i + 1]);
 +        }
 +    }
 +#endif
@@ -614,24 +626,67 @@ index 0000000000000000000000000000000000000000..06a59f12999339a1270f6557d5bf3ba5
 +
 +} // namespace ninfer::ops::detail
 diff --git a/tests/ops/test_sliding_window_attention.cpp b/tests/ops/test_sliding_window_attention.cpp
-index 10e2eb469f095a22be4f2b043312b00b11fae086..3d87c818fc5fc224cbfe345081949e8f135925ff 100644
+index 10e2eb469f095a22be4f2b043312b00b11fae086..964e0b2df0805c993e7d8e25b46e1c50014693f0 100644
 --- a/tests/ops/test_sliding_window_attention.cpp
 +++ b/tests/ops/test_sliding_window_attention.cpp
-@@ -120,6 +120,7 @@ enum class InputProfile {
+@@ -35,6 +35,15 @@ constexpr ReductionCriterion kSlidingWindowBf16Criterion{
+     .gross_relative_to_max_reference = kBf16GrossRelativeFloor,
+ };
+ 
++// TinyProbability's output is a single P x V term, so it carries both the release's BF16 rounding
++// of that probability (up to 2^-8) and the BF16 rounding of the output (up to 2^-8): 2^-7 bounds
++// it. The release kernel itself measures 0.52% on it; a probability lost to FP16 measures 100%.
++constexpr ReductionCriterion kSingleTermBf16Criterion{
++    .relative_l2                     = 7.85e-3,
++    .gross_absolute                  = 3e-4,
++    .gross_relative_to_max_reference = 7.85e-3,
++};
++
+ std::size_t q_index(int d, int q_head, int token) {
+     return static_cast<std::size_t>(d) +
+            static_cast<std::size_t>(kD) *
+@@ -120,6 +129,9 @@ enum class InputProfile {
      Random,
      WindowBoundary,
      WideBf16PaddedLane,
 +    MixedBinades,
++    TinyProbability,
++    HugeValue,
  };
  
  struct Profile {
-@@ -177,6 +178,23 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+@@ -177,6 +189,48 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
              query_k[i] = std::numeric_limits<float>::infinity();
          }
      }
++    if (profile == InputProfile::TinyProbability || profile == InputProfile::HugeValue) {
++        // Reviewer cases (s-bed, PR #1). Everything zero except history key 0 and its value:
++        // TinyProbability: Q dim 0 = 1, K dim 0 = -352, V = 2^56, so key 0's probability is
++        //   nonzero in BF16 but underflows FP16 even after the 2^14 scale, while its product with
++        //   V still sets the output.
++        // HugeValue: V = 2^120, so a replayed P x V sum must stay in the original range.
++        std::fill(q.begin(), q.end(), 0.0f);
++        std::fill(query_k.begin(), query_k.end(), 0.0f);
++        std::fill(query_v.begin(), query_v.end(), 0.0f);
++        std::fill(context_k.begin(), context_k.end(), 0.0f);
++        std::fill(context_v.begin(), context_v.end(), 0.0f);
++        const bool tiny = profile == InputProfile::TinyProbability;
++        for (int token = 0; token < tokens; ++token) {
++            for (int head = 0; head < g_query_heads; ++head) {
++                if (tiny) q[q_index(0, head, token)] = 1.0f;
++            }
++        }
++        for (int kv_head = 0; kv_head < g_kv_heads; ++kv_head) {
++            if (tiny) context_k[context_index(kWindow, 0, kv_head, 0)] = -352.0f;
++            for (int d = 0; d < kD; ++d) {
++                context_v[context_index(kWindow, d, kv_head, 0)] =
++                    std::ldexp(1.0f, tiny ? 56 : 120);
++            }
++        }
++    }
 +    if (profile == InputProfile::MixedBinades) {
-+        // V magnitude steps by 2^10 every 32 ring slots, so the SM70 tensor-core accumulator changes
-+        // frame between tiles, and every 97th slot carries K/V values 2^-40 below the rest (beyond
++        // V magnitude steps by 2^10 every 32 ring slots, so consecutive SM70 tensor-core tiles fold
++        // in with different shifts, and every 97th slot carries K/V values 2^-40 below the rest (beyond
 +        // FP16's 33-binade window), so those tiles replay in FP32 between tensor-core tiles.
 +        for (int kv_head = 0; kv_head < g_kv_heads; ++kv_head) {
 +            for (int pos = 0; pos < kWindow; ++pos) {
@@ -649,13 +704,33 @@ index 10e2eb469f095a22be4f2b043312b00b11fae086..3d87c818fc5fc224cbfe345081949e8f
      round_to_bf16(q);
      round_to_bf16(query_k);
      round_to_bf16(query_v);
-@@ -459,6 +477,22 @@ int main() {
+@@ -252,13 +306,17 @@ int run_case(Profile p, int tokens, int context_length, InputProfile profile = I
+         label += " envelope=[0," + std::to_string(envelope_max) + "]";
+     }
+     if (profile == InputProfile::WindowBoundary) label += " window-boundary";
++    if (profile == InputProfile::TinyProbability) label += " tiny-probability";
++    if (profile == InputProfile::HugeValue) label += " huge-value";
+ 
+     int failures =
+         valid_columns == 0
+             ? verify_exact(label.c_str(), from_device<std::uint16_t>(d_out.data(), q_count),
+                            std::vector<std::uint16_t>(q_count, 0))
+             : verify_reduction(label.c_str(), from_device_bf16(d_out.data(), q_count), reference,
+-                               kSlidingWindowBf16Criterion);
++                               profile == InputProfile::TinyProbability
++                                   ? kSingleTermBf16Criterion
++                                   : kSlidingWindowBf16Criterion);
+     failures += d_out.verify_guards((label + " output guards").c_str());
+     failures += verify_exact((label + " q unchanged").c_str(),
+                              from_device<std::uint16_t>(d_q, q_count), q_expected);
+@@ -459,6 +517,27 @@ int main() {
      const Profile causal_narrow{2048, ops::SlidingWindowMask::Causal};
      failures += run_case(causal_narrow, 6, 8203, InputProfile::WideBf16PaddedLane, 8203, 3);
      failures += run_case(causal_narrow, 7, 8203, InputProfile::Random);
 +    // SM70 tensor-core route: every width 1..8 over empty, partial, exactly full and wrapped
 +    // rings, partial valid columns, the wide-exponent profile (per-operand power-of-two shifts),
-+    // and mixed-binade tiles (accumulator frame changes and FP32-replayed tiles).
++    // mixed-binade tiles (shift changes and FP32-replayed tiles), and the reviewer's
++    // FP16-underflowing probability and near-maximal BF16 value cases.
 +    for (int tokens = 1; tokens <= 8; ++tokens) {
 +        for (const int context : {0, 1, 31, 33, 700, 2047, 2048, 2049, 4133}) {
 +            failures += run_case(causal_narrow, tokens, context);
@@ -668,6 +743,10 @@ index 10e2eb469f095a22be4f2b043312b00b11fae086..3d87c818fc5fc224cbfe345081949e8f
 +        failures += run_case(causal_narrow, tokens, 2049, InputProfile::MixedBinades);
 +        failures += run_case(causal_narrow, tokens, 1500, InputProfile::MixedBinades, 1500,
 +                             (tokens + 1) / 2);
++        for (const int context : {128, 700}) {
++            failures += run_case(causal_narrow, tokens, context, InputProfile::TinyProbability);
++            failures += run_case(causal_narrow, tokens, context, InputProfile::HugeValue);
++        }
 +    }
      try {
          (void)ops::sliding_window_attention_workspace_capacity_bytes(geometry(), 2048,

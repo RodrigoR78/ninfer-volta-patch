@@ -24,9 +24,11 @@ routing.
 On full rings the kernel ran 2.0–4.3 times faster than the scalar kernel in
 paired op-test launches. In 35B DFlash2 decode, tokens/s rose 1.3–3.7% across
 the 8K, 32K, short-reasoning, 58-token and 1,894-token prompts, with identical
-generated text. The sliding-window test gained 112 cases, including a
+generated text. The sliding-window test gained 144 cases, including a
 mixed-binade profile that exercises the FP32 replay, and the graph-crossing
-probe now recognizes the kernel. [D1 results](results/sm70-d1/README.md)
+probe now recognizes the kernel. After review, the accumulator stays in the
+release's range and a warp whose probabilities underflow FP16 replays its
+P x V in FP32; both reviewer cases are op tests. [D1 results](results/sm70-d1/README.md)
 
 ### 27B copy verification
 
