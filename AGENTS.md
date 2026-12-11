@@ -208,6 +208,27 @@ Archived smoke profiles preserve their own KV, speculation and table settings.
 
 ## Refresh the README benchmarks
 
+Compare engines on the same target checkpoint, quantized weights and auxiliary
+model inputs. Prefer the identical model file in every arm and record its
+SHA-256. When an engine needs a different container or tensor layout, record
+each file's digest and verify that the repack preserves the quantized tensors
+and their scales. Verify weight identity independently of model names,
+tokenizers and prompt fingerprints. Label results from different target or
+drafter weights, quantization recipes or lookup tables when displaying them
+alongside matched results. Use matched runs for engine speedup ratios and
+qualification gates.
+
+For the Qwen4-35B-A3B README benchmarks, use the non-abliterated WaveCut
+`Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer` artifact and the
+same external IQ4_NL table in RAM in both `ninfer-all` arms. Use FP8 KV and
+the indexed DFlash2 proposal head for these benchmarks and for the patched
+Qwen4 llama-swap startup profile `qwen4-35b-a3b-q4-1m-nvp`. The historical 35B donor
+results use the donor's neroued weights, embedded table and full proposal head.
+The current Q4 artifact and table digests are in [the artifact ledger](results/artifacts.sha256).
+For a launch-setting experiment, hold the engine build, weights, prompt token
+IDs, output limit, cache state and other launch settings fixed. Record the
+effective settings, speculation counts and peak GPU memory alongside rates.
+
 When a change affects prefill, decode, cache behavior, or the benchmark
 serving profile, remeasure the affected rows in the README's main benchmark
 tables with the current build. Update the table values, launch settings, and
@@ -219,9 +240,8 @@ For changes to decode or speculative drafting, also refresh the affected copy
 rates with `qualification/long_context.py --copy` using the same prompt depths.
 Retain prompt and output fingerprints, accepted n-gram counters where exposed,
 and the timings. Prepare the archived donor's Messages requests on the host
-using the donor build, bundle and corresponding model artifact. Run
-`python3 qualification/donor_tokens.py BUILD BUNDLE ARTIFACT --long-context-copy 27b --ids .work/copy-27b.json.gz`
-and repeat for `35b` with `qwen4_35b_a3b.ninfer` and `.work/copy-35b.json.gz`.
+using the donor build, bundle and corresponding same-weight artifact. Run
+`python3 qualification/donor_tokens.py BUILD BUNDLE ARTIFACT --long-context-copy 27b --ids .work/copy-27b.json.gz`.
 The fixture probe uses the donor request parser and frontend to verify the
 token sequence before streaming the benchmark. The 27B donor copy runner sets
 `--presence-penalty 0` to match the release requests and requires an exact
