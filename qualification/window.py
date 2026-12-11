@@ -11,6 +11,13 @@ import time
 from urllib.request import Request, urlopen
 
 
+QWEN4_PROFILES = {"qwen4-35b-a3b-q4-1m", "qwen4-35b-a3b-q4-1m-nvp"}
+REQUEST_GAUGES = (
+    ("ninfer_requests_running", "ninfer_requests_waiting", "ninfer_requests_paused"),
+    ("llamacpp:requests_processing", "llamacpp:requests_deferred", "ninfer:requests_admitted"),
+)
+
+
 def http(path, body=None, timeout=10):
     data = json.dumps(body).encode() if body else None
     with urlopen(Request("http://127.0.0.1:8082" + path, data=data,
@@ -49,7 +56,7 @@ def main():
     if "PG500" not in identity or identity.split(", ")[-2:] != ["32768", "150.00"]:
         raise RuntimeError(f"Unexpected qualification GPU: {identity}")
     before = http("/running")["running"]
-    if len(before) != 1 or before[0]["state"] != "ready" or before[0]["model"] != "qwen4-35b-a3b-q4-1m":
+    if len(before) != 1 or before[0]["state"] != "ready" or before[0]["model"] not in QWEN4_PROFILES:
         raise RuntimeError("Expected the active Qwen4 1M profile")
     save("service-before.json", before)
     save("gpu.json", identity)
@@ -57,11 +64,17 @@ def main():
     compose = ["docker", "compose", "--project-directory", "/home/simon/llama"]
     # Read gauges from the actual backend. A loaded model may be ready during generation.
     while True:
+        active = http("/running")["running"]
+        if len(active) != 1 or any(active[0][key] != before[0][key] for key in ("model", "state", "cmd", "proxy")):
+            raise RuntimeError("The active backend changed while waiting for the GPU to become idle")
         metrics = capture("docker", "exec", container, "curl", "-fsS", "--max-time", "4",
                           before[0]["proxy"] + "/metrics")
-        gauges = dict(line.split() for line in metrics.splitlines() if line.startswith("ninfer_requests_")
+        gauges = dict(line.split() for line in metrics.splitlines() if not line.startswith("#")
                       and len(line.split()) == 2)
-        if all(float(gauges["ninfer_requests_" + k]) == 0 for k in ("running","waiting","paused")):
+        names = next((names for names in REQUEST_GAUGES if all(name in gauges for name in names)), None)
+        if names is None:
+            raise RuntimeError("Backend metrics do not expose request gauges")
+        if all(float(gauges[name]) == 0 for name in names):
             if capture("nvidia-smi", "--query-gpu=utilization.gpu",
                        "--format=csv,noheader,nounits") == "0":
                 break
@@ -109,8 +122,8 @@ def main():
                            and re.sub(r"(--port )\d+",r"\1PORT",m["cmd"])
                            == re.sub(r"(--port )\d+",r"\1PORT",before[0]["cmd"]) for m in ready):
                         break
-                    if not ready:
-                        # A failed preload is retried when a request activates the profile.
+                    if not any(m["model"] == before[0]["model"] for m in ready):
+                        # Startup can preload another model. Reactivate the captured profile.
                         http("/v1/chat/completions", probe, 180)
                 except OSError:
                     pass

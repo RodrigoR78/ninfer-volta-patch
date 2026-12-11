@@ -22,8 +22,10 @@ MODE = {"27b": "mtp", "35b": "dflash2"}
 WIDTH = {"27b": 3, "35b": 7}
 ENGINES = {"stock": "ninfer-all", "volta": "ninfer-volta", "patched": "ninfer-volta-patch"}
 CASES = ("27b-patched", "35b-stock", "35b-volta", "35b-patched", "27b-volta", "27b-stock")
+DEFAULT_CASES = tuple(case for case in CASES if case != "35b-volta")
 COPY_CASES = ("35b-patched", "27b-patched")
 WORK = measure.HERE.parent / ".work"
+Q4_DFLASH35 = measure.Q4 / "Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer"
 
 
 def configure(folder, model, arm, args):
@@ -46,6 +48,8 @@ def configure(folder, model, arm, args):
         )
         binary, flags = decode.configure(folder, model, arm, mode, options)
     flags[flags.index("--prefill-chunk") + 1] = str(args.prefill_chunk)
+    if kv_dtype := getattr(args, "kv_dtype", None):
+        flags[flags.index("--kv-dtype") + 1] = kv_dtype
     if model == "35b":
         flags += ["--lookup-ngram", "8", "--lookup-draft-tokens", "7"]
     if args.copy and arm != "volta":
@@ -119,9 +123,10 @@ def run(root, case, args, fixtures, rows):
     folder = root / case
     folder.mkdir()
     binary, flags = configure(folder, model, arm, args)
+    kv_dtype = flags[flags.index("--kv-dtype") + 1]
     failures = {}
     donor_copy = args.copy and arm == "volta"
-    output_limit = COPY_OUTPUT if args.copy else OUTPUT
+    output_limit = COPY_OUTPUT if args.copy else getattr(args, "output_tokens", OUTPUT)
     print(f"Loading {ENGINES[arm]} {model}", flush=True)
     with measure.server(binary, flags, folder):
         copy = copy_workload() if args.copy and arm != "volta" else None
@@ -213,6 +218,8 @@ def run(root, case, args, fixtures, rows):
                     raise ValueError(f"No complete decode intervals at {folder / str(depth)}")
                 if startup.get("prefill_chunk") != args.prefill_chunk:
                     raise ValueError(f"Unexpected prefill chunk at {folder / str(depth)}")
+                if arm != "volta" and not startup["kv_cache"].startswith(kv_dtype):
+                    raise ValueError(f"Unexpected KV type at {folder / str(depth)}: {startup['kv_cache']}")
                 if ((reported != expected and not alias) or not speculation["rounds"] or
                     (policy, startup["speculative_draft_window"], startup["proposal_head"]) !=
                         ("adaptive", WIDTH[model], head)):
@@ -240,17 +247,26 @@ def run(root, case, args, fixtures, rows):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--cases", nargs="+", choices=CASES)
+    parser.add_argument("--cases", nargs="+", choices=CASES,
+                        help="select engines and models; 35b-volta is an explicit historical run")
     parser.add_argument("--depths", nargs="+", choices=DEPTHS, type=int, default=DEPTHS)
     parser.add_argument("--stock", type=Path, default=WORK / "stock-v5")
     parser.add_argument("--patched", type=Path, default=WORK / "decode-v14-final")
-    parser.add_argument("--dflash35", type=Path, default=WORK / "35b-qualification-dflash2.ninfer")
+    parser.add_argument("--dflash35", type=Path, default=Q4_DFLASH35,
+                        help="35B release artifact shared by stock and patched")
     parser.add_argument("--fixtures", type=Path, default=measure.HERE / "long-context-prompts.json.gz")
     parser.add_argument("--prefill-chunk", type=int, default=2048,
                         help="prefill chunk size in tokens for all selected arms (default 2048)")
-    parser.add_argument("--indexed-draft-head", action="store_true",
-                        help="use the indexed proposal head for the 35B release arms")
+    head = parser.add_mutually_exclusive_group()
+    head.add_argument("--indexed-draft-head", action="store_true",
+                      help="use the indexed proposal head for the 35B release arms (default)")
+    head.add_argument("--full-draft-head", action="store_false", dest="indexed_draft_head",
+                      help="use the full proposal head for the 35B release arms")
+    parser.set_defaults(indexed_draft_head=True)
     parser.add_argument("--draft-min-p", type=float, help="set the confidence floor for the 35B release arms")
+    parser.add_argument("--kv-dtype", choices=("fp8", "int8"),
+                        help="override release KV storage (default FP8 for 35B, INT8 for 27B)")
+    parser.add_argument("--output-tokens", type=int, default=OUTPUT, help="prose output limit (default 1000)")
     parser.add_argument("--warm-cache", action="store_true", help="prime each prompt and measure its repeat")
     parser.add_argument("--copy", action="store_true",
                         help="measure a 512-token source copy")
@@ -258,7 +274,13 @@ def main():
                         help="donor Messages requests from donor_tokens.py --long-context-copy")
     args = parser.parse_args()
     if args.cases is None:
-        args.cases = COPY_CASES if args.copy else CASES
+        args.cases = COPY_CASES if args.copy else DEFAULT_CASES
+    if args.output_tokens < 1:
+        parser.error("--output-tokens must be positive")
+    if args.output_tokens != OUTPUT and (args.copy or any(case.endswith("-volta") for case in args.cases)):
+        parser.error("--output-tokens applies to release prose runs")
+    if args.kv_dtype and any(case.endswith("-volta") for case in args.cases):
+        parser.error("--kv-dtype applies to release arms")
     args.donor_copy = {}
     for path in args.donor_copy_fixtures:
         with gzip.open(path, "rt") as stream:

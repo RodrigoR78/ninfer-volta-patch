@@ -52,6 +52,28 @@ now uses two prepared tiles for eligible packed projections in a 16-column
 round. At 32K, NVFP4 down and gate/up fell from 1,479 ms to 29 ms per traced
 round. [Matched copy measurements](results/sm70-decode/long-context-copy.json)
 
+### `[ ]` Support and benchmark the neroued Qwen4-35B-A3B artifact
+
+Load the original neroued `qwen4_35b_a3b.ninfer` in the patched engine with
+its NVFP4 weights and embedded `nf4_g16_e4m3fn` PLE table. The patched server
+currently routes the donor's `Qwen4MoeForCausalLM` artifact to the Qwen3.5 loader,
+which rejects `attention_bias` during startup. The Qwen4 table reader also
+lacks the embedded NF4 format. The failed startup is recorded in
+`.work/runs/neroued-patched-gpu/ordinary-loader.log`. [Artifact provenance](results/artifact-provenance.json) · [Loader probe](results/sm70-decode/q4-matched.json)
+
+1. Add dispatch and tensor binding for the donor artifact, including its
+   DFlash2 head bindings. Read the embedded NF4 table from the original artifact
+   and support RAM residency. Preserve the quantized weights and table bytes.
+2. Verify ordinary decode and DFlash2 on native SM70. Check prompt token IDs and
+   fixed-prefix target logits against the donor, and verify the 512-token copy
+   fixture before timing it.
+3. Run the 65,536-token prompt with a 2,000-token output limit, then collect the
+   README's cold prefill, decode, copy and warm replay at 32K, 64K and 128K.
+   Compare patched and `ninfer-volta` using the same artifact, FP8 KV,
+   full-head adaptive DFlash2 K7 and matched prompt IDs and output lengths.
+   Record effective settings, artifact and binary digests, speculation counts
+   and peak VRAM alongside the timings. [Benchmark procedure](README.md#reproduce-the-long-context-benchmark)
+
 ---
 
 ## 1b. Trace-Verified Per-Round Gap Ledger (added 2026-12-10 — supersedes per-item estimates)
