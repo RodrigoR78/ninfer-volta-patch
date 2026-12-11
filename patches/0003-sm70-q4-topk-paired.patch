@@ -1,0 +1,96 @@
+From 4e475f11d25d896bf781013526c62665baa56a78 Mon Sep 17 00:00:00 2001
+From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
+Date: Fri, 11 Dec 2026 14:22:01 +0000
+Subject: [PATCH] D8a: issue two groups of Q4 proposal-head loads per step on
+ SM70
+
+q4_quad_topk loads two 64-value groups (codes and scale) before their
+products. The FP32 group scaling and global-ID tie order are unchanged.
+NINFER_VOLTA_Q4_TOPK_PAIRED=0 restores the release kernel.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ src/ops/linear/sm70/sm70_q4_topk.cuh | 39 +++++++++++++++++++++++-----
+ 1 file changed, 33 insertions(+), 6 deletions(-)
+
+diff --git a/src/ops/linear/sm70/sm70_q4_topk.cuh b/src/ops/linear/sm70/sm70_q4_topk.cuh
+index 0913914908ee665e9495fdf54bd8a260cfc50ea3..3d359a08d61e22f0184a6265a4d266d361da8fdb 100644
+--- a/src/ops/linear/sm70/sm70_q4_topk.cuh
++++ b/src/ops/linear/sm70/sm70_q4_topk.cuh
+@@ -6,6 +6,9 @@
+ #include "ops/linear/sm70/sm70_nvfp4_qpn.cuh"
+ #include "ops/linear_topk/linear_topk_workspace.h"
+ 
++#include <cstdlib>
++#include <cstring>
++
+ namespace ninfer::ops::detail::sm70 {
+ namespace {
+ struct TopKQ4 {
+@@ -32,7 +35,12 @@ __device__ __forceinline__ std::uint64_t topk_sort32(std::uint64_t key, int lane
+     return key;
+ }
+ 
+-__global__ __launch_bounds__(128, 4) void q4_quad_topk(TopKQ4 weight, const uint4* plane,
++// Pair issues two groups' weight loads before their products: the head is read
++// once per round (about 356 MB for the 27B proposal head), so the kernel is
++// bound by the bytes each lane keeps in flight. Eight blocks a multiprocessor
++// (64 registers) was slower in either form.
++template <int Occupancy, int Pair>
++__global__ __launch_bounds__(128, Occupancy) void q4_quad_topk(TopKQ4 weight, const uint4* plane,
+                                                        const QpnCorrections* info,
+                                                        const __nv_bfloat16* original,
+                                                        const std::int32_t* ids, std::uint64_t* keys,
+@@ -44,10 +52,23 @@ __global__ __launch_bounds__(128, 4) void q4_quad_topk(TopKQ4 weight, const uint
+     const int base = int(blockIdx.x) * 32, row = base + qp * 8 + r;
+     const auto bias = __float2half2_rn(1032.f);
+     float accum[8]{};
+-    for (int g = warp * (groups / warps); g < (warp + 1) * (groups / warps); ++g) {
+-        const int group     = row * groups + g;
+-        const uint4 code[2] = {__ldg(weight.code + 2 * group), __ldg(weight.code + 2 * group + 1)};
+-        const float scale   = __half2float(__ldg(weight.scale + group));
++    constexpr int pair = Pair;
++    static_assert((groups / warps) % pair == 0);
++    for (int g0 = warp * (groups / warps); g0 < (warp + 1) * (groups / warps); g0 += pair) {
++        uint4 codes[pair][2];
++        __half scales[pair];
++#pragma unroll
++        for (int e = 0; e < pair; ++e) {
++            const int group = row * groups + g0 + e;
++            codes[e][0]     = __ldg(weight.code + 2 * group);
++            codes[e][1]     = __ldg(weight.code + 2 * group + 1);
++            scales[e]       = __ldg(weight.scale + group);
++        }
++#pragma unroll
++        for (int e = 0; e < pair; ++e) {
++        const int g         = g0 + e;
++        const uint4* code   = codes[e];
++        const float scale   = __half2float(scales[e]);
+         float dot[8]{};
+ #pragma unroll
+         for (int word = 0; word < 8; ++word) {
+@@ -70,6 +91,7 @@ __global__ __launch_bounds__(128, 4) void q4_quad_topk(TopKQ4 weight, const uint
+             const int owner = (lane & 12) | (cl & 3) | ((cl & 4) << 2);
+             accum[i]        = fmaf(dot[i], __shfl_sync(0xffffffffu, scale, owner), accum[i]);
+         }
++        }
+     }
+ #pragma unroll
+     for (int i = 0; i < 8; ++i) {
+@@ -114,7 +136,12 @@ bool launch_quad_topk(const Tensor& hidden, const Weight& head, const Tensor& id
+     ws.producer_groups   = head.n / ws.rows_per_producer;
+     ws.merge_groups      = div_up(ws.producer_groups, kLinearTopKMergeFanIn);
+     ws.secondary_groups  = div_up(ws.merge_groups, kLinearTopKMergeFanIn);
+-    q4_quad_topk<<<ws.producer_groups, 128, 0, stream>>>(
++    static const bool paired = [] {
++        const char* value = std::getenv("NINFER_VOLTA_Q4_TOPK_PAIRED");
++        return value == nullptr || std::strcmp(value, "0") != 0;
++    }();
++    auto* kernel = paired ? q4_quad_topk<4, 2> : q4_quad_topk<4, 1>;
++    kernel<<<ws.producer_groups, 128, 0, stream>>>(
+         {static_cast<const uint4*>(head.qdata), static_cast<const __half*>(head.scales)}, plane,
+         info, input, static_cast<const std::int32_t*>(ids.data),
+         static_cast<std::uint64_t*>(ws.partial_keys.data), hidden.ne[1]);
+-- 
+2.43.0
+

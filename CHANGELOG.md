@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 27B proposal top-k loads (D8a, partial)
+
+`patches/0003-sm70-q4-topk-paired.patch` has `q4_quad_topk` load two groups of
+the Q4 proposal head before their products. The kernel fell from 1,384 µs to
+1,032 µs a call, and 27B DFlash2 decode rose 0.2–0.4% with identical text.
+`NINFER_VOLTA_Q4_TOPK_PAIRED=0` restores the release kernel. A trial of the
+35B routed MoE decode (D5) is recorded in the same results without a patch.
+[D8a and D5 trials](results/sm70-d8a-d5/README.md)
+
 ### 35B DFlash2 drafter sliding-window attention (D1)
 
 `patches/0002-sm70-swa-hmma.patch` adds a tensor-core kernel for the causal
