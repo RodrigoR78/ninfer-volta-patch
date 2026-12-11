@@ -114,6 +114,47 @@ the boundary.
 
 Evidence: `crossing3-hmma1/`, `crossing3-hmma0/`.
 
+## Matched `UD-Q4_K_M` verification (review revision)
+
+After fixing the unscaled FP32 running accumulator and sparse FP32 accumulation
+for BF16 probabilities below `2^-31` (`REG:178 STACK:0 LOCAL:0` for `T = 1..8`,
+`+9` focused regression cases in `test_sliding_window_attention` for `+121`
+total), the qualification host PG500-216 (150 W) ran the matched non-abliterated
+WaveCut `UD-Q4_K_M` artifact (`01dd7838…`) with the RAM-resident `IQ4_NL` table
+(`3e80ff27…`), chunk 4096, FP8 KV, indexed-head adaptive DFlash2 K7
+(`--draft-min-p 0.5`), and eight-token context lookup.
+
+- Op tests: `test_sliding_window_attention` (`HMMA=1` and `0`) PASS;
+  `test_linear_topk` (`PAIRED=1` and `0`) PASS.
+- Graph crossing on `UD-Q4_K_M`: `swa_graph_crossing.py` PASS for `HMMA=1`
+  (`kernel=hmma`, 70/70 and 72/74 replays) and `HMMA=0` (`kernel=split`).
+
+Single-binary `HMMA=1` vs `HMMA=0` (`56a7b092…`), client decode tok/s:
+
+| Workload | Depth | `HMMA=0` | `HMMA=1` | Change |
+|---|---:|---:|---:|---:|
+| Cold prose (1,000 tok) | 32K | 118.95 | **123.48** | **+3.81%** |
+| Cold prose (1,000 tok) | 64K | 107.51 | **111.46** | **+3.68%** |
+| Cold prose (1,000 tok) | 128K | 111.47 | **114.71** | **+2.91%** |
+| 64K FP8 indexed (2,000 tok) | 64K | 108.22 | **112.74** | **+4.17%** |
+
+Fixed `HMMA=1` (`56a7b092…`) vs the committed `0001`-patched baseline
+(`369cbb7b…` in [q4-matched.json](../sm70-decode/q4-matched.json)), client
+decode tok/s:
+
+| Workload | Depth | `0001` patched | Fixed `HMMA=1` | Change |
+|---|---:|---:|---:|---:|
+| Warm prose (sust. / peak) | 32K | 115.39 / 133.00 | **120.25** / 137.00 | **+4.22%** |
+| Warm prose (sust. / peak) | 64K | 110.42 / 135.00 | **114.52** / 127.01 | **+3.71%** |
+| Warm prose (sust. / peak) | 128K | 105.58 / 113.00 | **109.99** / 120.00 | **+4.18%** |
+| Exact copy (512 tok, 447/447) | 32K / 64K / 128K | 346.72 / 343.72 / 338.56 | **346.98 / 343.90 / 338.91** | +0.05% to +0.10% |
+
+Every matched `UD-Q4_K_M` request produced byte-identical `output_text_sha256`
+between `HMMA=1`, `HMMA=0`, and the `0001`-patched baseline in
+[q4-matched.json](../sm70-decode/q4-matched.json) (not stock vs patched).
+Full digests, launch flags, counters, and op-test records:
+[q4-matched-ab.json](q4-matched-ab.json).
+
 ## Not covered
 
 - The 27B DFlash2 drafter (the TODO's scope extension) was not run here: the

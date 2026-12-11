@@ -23,13 +23,18 @@ from the staged V tile, and any non-representable tile replays in FP32 from the
 BF16 operands. `NINFER_VOLTA_SWA_HMMA=0` restores the previous routing.
 
 On full rings the kernel ran 2.0–4.3 times faster than the scalar kernel in
-paired op-test launches. In 35B DFlash2 decode, tokens/s rose 1.3–3.7% across
-the 8K, 32K, short-reasoning, 58-token and 1,894-token prompts, and 2.9–4.2%
-across 32K–128K cold/warm prose and 64K 2,000-token matched `UD-Q4_K_M` runs,
-with identical generated text. The sliding-window test gained 121 cases,
-including mixed-binade, probability-underflow, replay-range-overflow, and
+paired op-test launches. In 35B DFlash2 decode (`HMMA=1` vs `HMMA=0`), tokens/s
+rose 1.3–3.7% across the 8K, 32K, short-reasoning, 58-token and 1,894-token
+prompts with identical generated text. On the matched `UD-Q4_K_M` benchmark,
+D1 raised client decode by 2.91–4.17% in single-binary `HMMA=1` vs `HMMA=0`
+cold prose (32K–128K) and 64K 2,000-token FP8 indexed runs, and by 3.71–4.22%
+in 32K–128K warm replay vs the `0001`-patched baseline (copy neutral within
+0.10%), with byte-identical streamed text across all `HMMA=1`, `HMMA=0`, and
+`0001`-patched runs. The sliding-window test gained 121 cases, including
+mixed-binade, probability-underflow, replay-range-overflow, and
 wide-V-frame-jump profiles, and the graph-crossing probe now recognizes the
-kernel. [D1 results](results/sm70-d1/README.md)
+kernel. [D1 results](results/sm70-d1/README.md) ·
+[Matched Q4 A/B evidence](results/sm70-d1/q4-matched-ab.json)
 
 ### 27B copy verification
 
