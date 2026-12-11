@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### 35B DFlash2 drafter sliding-window attention (D1)
+
+`patches/0002-sm70-swa-hmma.patch` adds a tensor-core kernel for the causal
+window-2048 split route with 16 query heads over 2 KV heads at 1–8 query
+tokens and any ring occupancy. It replaces the scalar full-ring kernel and the
+release split kernel on that route. Q, K and V go to FP16 after exact
+power-of-two shifts, and any tile that still does not round-trip replays in
+FP32 from the BF16 operands. `NINFER_VOLTA_SWA_HMMA=0` restores the previous
+routing.
+
+On full rings the kernel ran 2.0–4.3 times faster than the scalar kernel in
+paired op-test launches. In 35B DFlash2 decode, tokens/s rose 1.3–3.7% across
+the 8K, 32K, short-reasoning, 58-token and 1,894-token prompts, with identical
+generated text. The sliding-window test gained 112 cases, including a
+mixed-binade profile that exercises the FP32 replay, and the graph-crossing
+probe now recognizes the kernel. [D1 results](results/sm70-d1/README.md)
+
 ### 27B copy verification
 
 Eligible packed NVFP4 and FP8 projections now use two prepared eight-column
