@@ -25,13 +25,13 @@
       "reg": 134,
       "stack": 0,
       "local": 0,
-      "dynamic_shared": 66944
+      "dynamic_shared": 66656
     },
     "qsa_volta_hmma_union_kernel_dense": {
       "reg": 135,
       "stack": 0,
       "local": 0,
-      "dynamic_shared": 66944
+      "dynamic_shared": 66656
     },
     "sparse_volta_q16_fallback": {
       "reg": 127,

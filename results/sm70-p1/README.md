@@ -5,10 +5,10 @@
 ## Kernel design
 
 - **`classify_tiles_volta`** (`256` threads, `REG:23 STACK:0 SHARED:16400`): classifies each 8-query group into dense prefix (`count == complete && size <= 2048`), sparse block union (up to `kCapacity = 1280` unique 4-token blocks in a 2,048-slot shared hash table with per-token 8-query membership bitmasks), or fallback.
-- **`qsa_volta_hmma_union_kernel<Dense>`** (`256` threads / 8 warps, `REG:134–135 STACK:0 LOCAL:0`, `66,944 B` dynamic SMEM under 96 KiB carveout): 1 query per warp sharing one 16-byte vectorized FP8 `dequant_fp8_16` K/V load and transposed `V_t[256][40]` tile per 32-key step. Launches groups in reversed (LPT) order to balance dense prefix waves across SMs.
+- **`qsa_volta_hmma_union_kernel<Dense>`** (`256` threads / 8 warps, `REG:134–135 STACK:0 LOCAL:0`, `66,656 B` dynamic SMEM (`sizeof(VoltaUnionStorage)`) under 96 KiB carveout): 1 query per warp sharing one 16-byte vectorized FP8 `dequant_fp8_16` K/V load and transposed `V_t[256][40]` tile per 32-key step. Launches groups in reversed (LPT) order to balance dense prefix waves across SMs.
 - **Exact FP32 subnormal tail & zero stack spills**: preserves per-head power-of-two query scaling, `pv_scale = 2^15`, NaN-safe online softmax across empty warp tiles, and exact FP32 accumulation for subnormal FP16 probabilities (`scaled < 2^-14`) using fully unrolled register accumulation (`STACK:0`, fixing the prior `STACK:256` register-array spill on `acc[8][8]`).
 - **`sparse_volta_q16_fallback`** (`128` threads, `REG:127 STACK:0 LOCAL:0`, `SHARED:26528`, 96 KiB carveout → 3 CTAs/SM = 384 threads/SM): handles groups whose 8-query union exceeds `kCapacity = 1280` using vectorized 16-byte FP8 dequantization and `STACK:0` accumulation. (A 64-thread `N=64` 2-warp fallback trial regressed fallback latency from `26.4 ms` to `37.8 ms` at 8K and cost ~`200 tok/s` at 32K–128K due to fewer threads/SM hiding scattered KV latency, so the 128-thread `N=32` 3-CTA/SM fallback was kept.)
-- **Workspace & VRAM**: `VoltaUnionTile` array is suballocated from the existing `sparse_softmax_attention` `WorkspaceArena` (`<= 5.0 MiB` at `tokens = 4096`, fitting inside the existing `6.24 MiB` split-partial workspace → **0 MiB** peak VRAM increase).
+- **Workspace & VRAM**: `VoltaUnionTile` array is suballocated from the existing `sparse_softmax_attention` `WorkspaceArena` (`5,251,072 B` = 5.008 MiB at `tokens = 4096` (512 groups × 10,256 B), fitting inside the existing `6.24 MiB` split-partial workspace → **0 MiB** peak VRAM increase).
 
 ## Verification
 
