@@ -42,8 +42,12 @@ distinct routes per input token, randomized GGUF records, and CUDA-event
 medians including activation preparation. The final Q6_K down build took
 3.77 ms versus 5.17 ms at width 2,048 and 6.41 ms versus 7.67 ms at width
 4,096. The Q4_K, Q5_K, and IQ4_XS trials lost in at least one measured
-shape. Production dispatch selects the specialized schedule for the
-qualified Q6_K down shape.
+shape.
+
+The synthetic Q6_K gate/up trial reduced latency from 6.12 to 3.80 ms
+at width 2,048 and from 8.61 to 6.42 ms at width 4,096. The WaveCut
+artifact uses Q4_K, Q5_K, and IQ4_XS for routed gate/up and uses Q6_K
+for routed down, so P2 qualifies the Q6_K down shape for production.
 
 | Tokens per grouped expert call | P1 down, ms | P2 down, ms |
 | ---: | ---: | ---: |

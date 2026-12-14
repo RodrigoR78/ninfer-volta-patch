@@ -21,6 +21,8 @@ The 27B controls use the same NVFP4 weights, including the donor's Volta-layout 
 | 35B | 65,536 | 3,115.85 / 117.86 / 437.74 † | 2,198.56 / 105.72 / 331.28 | 3,129.09 / 116.49 / 340.85 |
 | 35B | 131,072 | 2,889.66 / 113.49 / 422.35 † | 2,128.50 / 100.69 / 318.82 | 3,007.99 / 115.35 / 334.46 |
 
+In the patched 35B rows, prefill and decode use the P2 stack (`0001`–`0005`). Copy uses the pre-P1 build (`0001`–`0003`). [35B copy measurements](results/sm70-decode/q4-matched.json)
+
 † The 35B donor uses neroued NVFP4 weights, an embedded NF4 table in RAM, 2,048-token chunks, FP8 KV and full-head adaptive DFlash2 K7. Its prompt token IDs and output lengths match the Q4 runs. The pinned donor loader rejects the WaveCut Q4 artifact during startup, and its optimized proposal mode requires a full-vocabulary head. [Donor prose](results/sm70-decode/long-context.json) · [Donor copy](results/sm70-decode/long-context-copy.json) · [Compatibility probe](results/sm70-decode/q4-matched.json)
 
 At 128K, the Q4 stock prose run accepted 434 of 3,955 drafts in 565 rounds. The patched P2 run accepted 491 of 3,549 drafts in 507 rounds. [P2 kernel and model results](results/sm70-p2/README.md) · [Earlier P1 cold measurements](results/sm70-p1/README.md)
