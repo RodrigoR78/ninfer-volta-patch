@@ -8,7 +8,7 @@ The patch adds dense INT8 prefill for Qwen3.8-27B, sparse FP8 prefill for Qwen4-
 
 Each cell reports **prefill / decode / copy** in tokens per second on one 32 GiB Tesla PG500-216 at 150 W. Prefill and decode come from a cold 1,000-token prose generation with one active sequence, CUDA Graphs, and a 133,120-token context limit. Prefill uses engine compute time. Decode and copy measure the client interval from first streamed text to completion.
 
-For 35B, stock and patched use the same non-abliterated WaveCut `UD-Q4_K_M` artifact with its attached Q8_0 DFlash2 drafter and the external BF16 n-gram table with disk residency (`--ngram-residency disk`, default buffered I/O, warm OS page cache). Both use 4,096-token chunks, FP8 KV on device, indexed-head adaptive DFlash2 K7, a 0.5 confidence floor, and eight-token context lookup with up to seven drafts. The patched Qwen4 llama-swap profile also uses the external BF16 table with disk residency, FP8 KV, and the indexed proposal head. [Matched Q4 measurements](results/sm70-decode/q4-matched.json)
+For 35B, stock and patched use the same non-abliterated WaveCut `UD-Q4_K_M` artifact with its attached Q8_0 DFlash2 drafter and the external BF16 n-gram table with disk residency (`--ngram-residency disk`, default buffered I/O, warm OS page cache). Both use 4,096-token chunks, FP8 KV on device, indexed-head adaptive DFlash2 K7, a 0.5 confidence floor, and eight-token context lookup with up to seven drafts. The patched Qwen4 llama-swap profile also uses the external BF16 table with disk residency, FP8 KV, and the indexed proposal head. [P2 cold prose measurements](results/sm70-p2/summary.json) · [Q4 stock controls](results/sm70-decode/q4-matched.json)
 
 The 27B controls use the same NVFP4 weights, including the donor's Volta-layout repack. Stock and donor use chunk 2048. The patch uses chunk 4096 and optimized-head adaptive MTP K3. [Weight provenance](results/artifact-provenance.json) · [27B launch flags and measurements](results/sm70-decode/long-context.json)
 
@@ -17,13 +17,13 @@ The 27B controls use the same NVFP4 weights, including the donor's Volta-layout 
 | 27B | 32,768 | 836.42 / 51.66 / 93.70 | 292.14 / 14.12 / 64.66 | 829.58 / 48.23 / 172.63 |
 | 27B | 65,536 | 741.14 / 51.32 / 87.09 | 264.67 / 14.21 / 61.68 | 730.71 / 48.21 / 151.15 |
 | 27B | 131,072 | 603.17 / 42.72 / 76.82 | 224.16 / 12.31 / 56.30 | 591.26 / 43.22 / 119.94 |
-| 35B | 32,768 | 3,308.36 / 125.79 / 451.52 † | 2,229.39 / 105.69 / 339.90 | 3,219.18 / 123.22 / 342.18 |
-| 35B | 65,536 | 3,115.85 / 117.86 / 437.74 † | 2,198.56 / 105.72 / 331.28 | 3,142.07 / 107.09 / 340.85 |
-| 35B | 131,072 | 2,889.66 / 113.49 / 422.35 † | 2,128.50 / 100.69 / 318.82 | 3,000.69 / 117.66 / 334.46 |
+| 35B | 32,768 | 3,308.36 / 125.79 / 451.52 † | 2,229.39 / 105.69 / 339.90 | 3,222.09 / 117.18 / 342.18 |
+| 35B | 65,536 | 3,115.85 / 117.86 / 437.74 † | 2,198.56 / 105.72 / 331.28 | 3,129.09 / 116.49 / 340.85 |
+| 35B | 131,072 | 2,889.66 / 113.49 / 422.35 † | 2,128.50 / 100.69 / 318.82 | 3,007.99 / 115.35 / 334.46 |
 
 † The 35B donor uses neroued NVFP4 weights, an embedded NF4 table in RAM, 2,048-token chunks, FP8 KV and full-head adaptive DFlash2 K7. Its prompt token IDs and output lengths match the Q4 runs. The pinned donor loader rejects the WaveCut Q4 artifact during startup, and its optimized proposal mode requires a full-vocabulary head. [Donor prose](results/sm70-decode/long-context.json) · [Donor copy](results/sm70-decode/long-context-copy.json) · [Compatibility probe](results/sm70-decode/q4-matched.json)
 
-At 128K, the Q4 stock prose run accepted 434 of 3,955 drafts in 565 rounds. The patched P1 run accepted 504 of 3,465 drafts in 495 rounds. The recorded prose continuations differ between the two builds. [P1 QSA BlockUnion measurements](results/sm70-p1/README.md) · [Baseline Q4 copy and warm evidence](results/sm70-decode/q4-matched.json)
+At 128K, the Q4 stock prose run accepted 434 of 3,955 drafts in 565 rounds. The patched P2 run accepted 491 of 3,549 drafts in 507 rounds. [P2 kernel and model results](results/sm70-p2/README.md) · [Earlier P1 cold measurements](results/sm70-p1/README.md)
 
 **Copy** seeds the assistant with the opening of a Python file and asks it to continue the copy. Each comparison uses identical input token IDs and a 512-token output limit. The 27B stock and patched builds use a 12-token minimum match and draft up to 15 tokens. The 27B donor uses adaptive MTP and zero presence penalty. [27B copy measurements](results/sm70-decode/long-context-copy.json)
 
@@ -31,7 +31,7 @@ The 27B Volta verifier projects the 16 columns in two eight-column tiles for eli
 
 ### 35B copy verification
 
-On the matched `UD-Q4_K_M` artifact, stock and patched copied all 512 tokens exactly and accepted 447 of 447 proposals at each depth. The table gives engine decode time divided by the 64 reported rounds. The patch adds specialized hyper-connection, GDN and indexer paths for eligible eight-column lookup verification. [Matched Q4 counters and timings](results/sm70-decode/q4-matched.json) · [Historical kernel traces](results/sm70-decode/copy-35b-verification.json)
+On the matched `UD-Q4_K_M` artifact, stock and the pre-P1 patched build copied all 512 tokens exactly and accepted 447 of 447 proposals at each depth. The table gives engine decode time divided by the 64 reported rounds. The patch adds specialized hyper-connection, GDN and indexer paths for eligible eight-column lookup verification. [Matched Q4 counters and timings](results/sm70-decode/q4-matched.json) · [Historical kernel traces](results/sm70-decode/copy-35b-verification.json)
 
 | Prompt tokens | Stock ms/round | Patched ms/round |
 |---:|---:|---:|
@@ -40,7 +40,7 @@ On the matched `UD-Q4_K_M` artifact, stock and patched copied all 512 tokens exa
 
 ### Warm prompt-cache replay
 
-Each engine primes the prompt with eight generated tokens, then repeats it for 1,000 output tokens. The runner verifies that the engine recomputes at most 512 prompt tokens. Each cell reports **sustained / peak decode** in tokens per second. Sustained decode uses the client interval, and peak decode is the highest engine rate over a complete one-second reporting interval during the request.
+Each engine primes the prompt with eight generated tokens, then repeats it for 1,000 output tokens. The runner verifies that the engine recomputes at most 512 prompt tokens. The 35B patched rows use the pre-P1 build. Each cell reports **sustained / peak decode** in tokens per second. Sustained decode uses the client interval, and peak decode is the highest engine rate over a complete one-second reporting interval during the request.
 
 | Model | Prompt tokens | `ninfer-volta` donor | `ninfer-all` stock | `ninfer-volta-patch` |
 |---|---:|---:|---:|---:|
@@ -57,7 +57,7 @@ At 128K, patched warm replay reduced time to first text from 221.73 s to 0.15 s 
 
 ### 35B 64K proposal head and KV storage
 
-Each run used the same 65,536-token prompt, 2,000 output tokens and patched `UD-Q4_K_M` profile. Prefill and decode are in tokens per second. VRAM is the peak sampled during the request. [Launch flags, output fingerprints and speculation counts](results/sm70-decode/q4-matched.json)
+Each run used the same 65,536-token prompt, 2,000 output tokens and patched `UD-Q4_K_M` profile on the pre-P1 build. Prefill and decode are in tokens per second. VRAM is the peak sampled during the request. [Launch flags, output fingerprints and speculation counts](results/sm70-decode/q4-matched.json)
 
 | KV | Proposal head | Prefill | Decode | Peak VRAM (MiB) | Verification rounds |
 |---|---|---:|---:|---:|---:|
@@ -82,6 +82,7 @@ git -C .work/ninfer-all am "$patch_repo/patches/0001-volta-prefill.patch"
 git -C .work/ninfer-all am "$patch_repo/patches/0002-sm70-swa-hmma.patch"
 git -C .work/ninfer-all am "$patch_repo/patches/0003-sm70-q4-topk-paired.patch"
 git -C .work/ninfer-all am "$patch_repo/patches/0004-sm70-qsa-block-union.patch"
+git -C .work/ninfer-all am "$patch_repo/patches/0005-sm70-q6k-moe-prefill.patch"
 
 git clone https://github.com/drcain1/ninfer-volta.git .work/ninfer-volta
 git -C .work/ninfer-volta checkout --detach ccad49ba1236aeff0fc82e5d806bde1aa9250775

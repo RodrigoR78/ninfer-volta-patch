@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 35B Q6_K routed MoE prefill (P2)
+
+`patches/0005-sm70-q6k-moe-prefill.patch` adds a native SM70 matrix schedule
+for the resident 2,048 × 512 Q6_K routed down projection in expert calls of
+2,048 through 32,768 tokens. Two warps decode the existing GGUF records
+in place and one stages activations while four issue HMMA. The kernel uses the
+existing scaled FP16 activation plane and accumulates in FP32.
+[P2 measurements](results/sm70-p2/README.md)
+
 ### 35B sparse QSA BlockUnion prefill (P1)
 
 `patches/0004-sm70-qsa-block-union.patch` ports the 8-query `BlockUnion`
