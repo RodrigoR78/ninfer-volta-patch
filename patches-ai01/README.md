@@ -17,5 +17,10 @@ Result (Qwen4 35B-A3B, fp8 KV, DFlash2, 2026-12-14): images 1024/1920/2560 px 0.
 (drcain1 0.41/1.46/2.99); text greedy byte-identical, xbench text within 1 %.
 Details: `~/claude_projects/ninfer-v100-port/E4-VISION-PORT-2026-12-14.md`.
 
-**Open:** 0102's LargeLogits test scales were lowered (x24/x6/x60 failed at ~70 log2-unit logits).
-Not yet proven to be an FP16 limit rather than a lazy-offset bug; check pending.
+**Large-logit check (2026-12-15):** not a 0102 bug. Two-pass 0101, 0102 and 0102+0103 give identical errors at
+every scale; the cause is Q being pre-scaled by scale*log2(e) before the FP16 rounding (`volta_wmma.cuh` ~L167), shared
+by every FP16 variant incl. drcain1's prod kernel. Error grows smoothly with the logit (max_abs .014 at 73 log2 units,
+.026 at 146; reference route .006); the test only trips at ~146 log2 units, far above realistic ViT logits (inferred 5-40).
+Candidate fix (not applied): stage Q unscaled (BF16 -> FP16 exact) and scale the FP32 scores
+(`~/claude_projects/ninfer-v100-port/E4-numcheck-q-unscaled-fix.patch`, 2 lines): error back to BF16 level at all scales;
+needs a 2560 px timing A/B vs 3.23 s before it becomes 0106.
