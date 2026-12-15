@@ -10,7 +10,7 @@ included in the patch. The historical donor binary's local K8V4 modification
 does not occur in the patch.
 
 The 35B README cold prefill/decode benchmarks on this host use
-`.work/p1-build/apps/ninfer-serve` (applying `0001`–`0004`); the 35B copy,
+`.work/p2-wide-build/apps/ninfer-serve` (applying `0001`–`0005`); the 35B copy,
 warm-replay, and 64K head/KV sweep tables use
 `.work/main-535a04a-build/apps/ninfer-serve`. The 27B README benchmarks
 use `.work/copy27-trial-build/apps/ninfer-serve`. The earlier
@@ -45,6 +45,7 @@ git -C .work/verified am "$repo/patches/0001-volta-prefill.patch"
 git -C .work/verified am "$repo/patches/0002-sm70-swa-hmma.patch"
 git -C .work/verified am "$repo/patches/0003-sm70-q4-topk-paired.patch"
 git -C .work/verified am "$repo/patches/0004-sm70-qsa-block-union.patch"
+git -C .work/verified am "$repo/patches/0005-sm70-q6k-moe-prefill.patch"
 export MEDIA_DIR="$repo/.work/media"
 export CUDA_ROOT=/usr/local/cuda-12.9
 .work/baseline-src/scripts/fetch-media-sources.sh "$MEDIA_DIR"
@@ -68,6 +69,10 @@ cannot represent exactly after scaling. The GEMM omits those elements, then the
 FP32 epilogue restores each affected product once. The 27B A16 caller can supply the
 public workspace minimum or reserve the engine's preferred workspace for the prepared path.
 The builds target native SM70 with PTX disabled. See [SM70 fix qualification](results/sm70-fixes/README.md).
+
+The 35B resident Q6_K routed down projection uses a separate SM70 schedule
+for 2,048 to 32,768 tokens per expert call. The serving executor can group
+several prefill chunks into one expert call. [P2 qualification](results/sm70-p2/README.md)
 
 For 27B decode, the loader rearranges eligible device-resident NVFP4 and FP8
 weights into 32-row panels on upload and on restoration. Each data file stays
@@ -269,6 +274,6 @@ git -C .work/verified format-patch -1 --stdout --full-index --base="$new_base" \
 ```
 
 `patches/0002-sm70-swa-hmma.patch` (D1), `0003-sm70-q4-topk-paired.patch`
-(D8a), and `0004-sm70-qsa-block-union.patch` (P1) apply on top of 0001 in that
-order. Regenerate them from their own commits after refreshing 0001, or fold
-them into 0001 for the next mail-patch version.
+(D8a), `0004-sm70-qsa-block-union.patch` (P1), and `0005-sm70-q6k-moe-prefill.patch`
+(P2) apply on top of 0001 in that order. Regenerate them from their own commits
+after refreshing 0001, or fold them into 0001 for the next mail-patch version.

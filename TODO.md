@@ -241,7 +241,8 @@ Ordered by `(expected ms/round saved) / (implementation & token cost)`.
   3. ~~Add split-K `HMMA.884` support for `tokens < 64`~~ — **skip**: D7c retracted (patched decode QSA already beats donor, §1b). Keep the `tokens >= 64` gate.
   4. **Gate**: `test_sparse_attention` (cold, resumed, logit-gap 18 & 32, unaligned output under Compute Sanitizer), `STACK:0`, then `--mode profile --arms patched` on 35B.
 
-### `[ ]` P2. 35B Routed NVFP4 MoE Prefill (`moe_matrix_kernel` = `676 ms` / 25.9% of 35B Prefill)
+### `[x]` P2. 35B Routed NVFP4 MoE Prefill (`moe_matrix_kernel` = `676 ms` / 25.9% of 35B Prefill)
+- Completed 2026-12-14. Patch 0005 overlaps Q6_K routed-down dequantization with SM70 HMMA for 2,048–32,768 tokens per expert call. Q6_K down fell from 111.31 to 100.16 ms at 8K with chunk 2,048, and from 113.69 to 102.74 ms with chunk 4,096. Matched long-context prefill stayed within 0.5% of P1. [Qualification](results/sm70-p2/README.md)
 - **Budget**: Medium (~30K context tokens; untouched in v14!).
 - **Expected gain**: **`-200 to -300 ms` on 35B 8K prefill (+8–12% total 35B prefill)**.
 - **Evidence & root cause**:

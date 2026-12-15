@@ -1,0 +1,167 @@
+From 37b194e4dfde68fe9bd9d287215b23e570bbd325 Mon Sep 17 00:00:00 2001
+From: s-bed <1878451+s-bed@users.noreply.github.com>
+Date: Mon, 14 Dec 2026 13:50:05 +0000
+Subject: [PATCH] SM70: overlap Q6_K MoE down dequantization with HMMA
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Specialize the Qwen4-35B-A3B resident 2048x512 routed down product at 2048–32768 tokens per expert call, covering the release's grouped prefill spans. Schedule two weight decode warps and one activation staging warp beside four HMMA warps with two shared K buffers. Reuse the existing GGUF decoder, activation plane, routing order and FP32 accumulation.
+---
+ src/ops/linear/gguf/ggml_bridge_sm70.cuh | 116 +++++++++++++++++++++++
+ tests/ops/test_moe_experts_gguf.cpp      |   8 ++
+ 2 files changed, 124 insertions(+)
+
+diff --git a/src/ops/linear/gguf/ggml_bridge_sm70.cuh b/src/ops/linear/gguf/ggml_bridge_sm70.cuh
+index 44ba595546a4e4e23862075bdba59e8260a7b7c6..97496a2f29424afdd0c3f842371b760847533eb7 100644
+--- a/src/ops/linear/gguf/ggml_bridge_sm70.cuh
++++ b/src/ops/linear/gguf/ggml_bridge_sm70.cuh
+@@ -166,6 +166,101 @@ __launch_bounds__(32 * kWarps) __global__
+ #endif
+ }
+ 
++// Two warps unpack a 64-row weight tile, one stages its activations, and four
++// multiply 32x32 outputs. The two buffers overlap decoding a K step with the
++// preceding step's HMMA. Pack fragments by K first so the HMMA row loads span
++// the shared memory banks.
++constexpr int kRoleRows = 64, kRoleColumns = 64, kRoleStep = 64, kRoleThreads = 224;
++
++template <ggml_type type>
++__launch_bounds__(kRoleThreads, 2) __global__
++    void moe_matrix_role_kernel(const void* const* __restrict__ experts, std::int64_t row_bytes,
++                                int rows, int k, int k_padded, const __half* __restrict__ plane,
++                                const float* __restrict__ factors, const int* __restrict__ sorted,
++                                const int* __restrict__ bounds, const int* __restrict__ tiles,
++                                const int* __restrict__ tile_count, float* __restrict__ out) {
++#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == 700
++    using D = vec::Decoder<type>;
++    static_assert(D::kBlockElems == 256 && D::kTableWords == 0);
++    if (int(blockIdx.y) >= *tile_count) { return; }
++    const int tile = tiles[blockIdx.y], expert = tile & 0xFFFF;
++    const int first = bounds[expert] + (tile >> 16) * kRoleColumns;
++    const int columns = min(kRoleColumns, bounds[expert + 1] - first);
++    const int row_base = int(blockIdx.x) * kRoleRows;
++    const int lane = int(threadIdx.x) & 31, warp = int(threadIdx.x) >> 5, h = lane >> 4;
++    // All warps reach the same CTA barrier once per step, from their role's loop.
++    constexpr int fragments = kRoleStep / 4;
++    __shared__ uint2 a[2][fragments][kRoleRows];
++    __shared__ uint2 b[2][fragments][kRoleColumns];
++
++    if (warp < 2) {
++        const int row = 32 * warp + lane;
++        const auto* weight = static_cast<const std::uint8_t*>(experts[expert]) +
++                             std::int64_t(row_base + row) * row_bytes;
++        for (int step = 0; step < k / kRoleStep; ++step) {
++            const auto* block = weight + std::int64_t(step / 4) * D::kBlockBytes;
++#pragma unroll
++            for (int slice = 0; slice < 2; ++slice) {
++                vec::Slice d;
++                D::decode(block, 2 * (step % 4) + slice, nullptr, d);
++#pragma unroll
++                for (int e = 0; e < 8; ++e) {
++                    a[step & 1][8 * slice + e][row] = make_uint2(
++                        half2_word(vec::slice_value<type>(d, e, 0), vec::slice_value<type>(d, e, 1)),
++                        half2_word(vec::slice_value<type>(d, e, 2), vec::slice_value<type>(d, e, 3)));
++                }
++            }
++            asm volatile("bar.sync 0;" ::: "memory");
++        }
++    } else if (warp == 2) {
++        for (int step = 0; step < k / kRoleStep; ++step) {
++            for (int i = lane; i < columns * (kRoleStep / 8); i += 32) {
++                const int c = i / (kRoleStep / 8), e = i % (kRoleStep / 8);
++                const uint4 v = *reinterpret_cast<const uint4*>(
++                    plane + std::int64_t(first + c) * k_padded + step * kRoleStep + 8 * e);
++                b[step & 1][2 * e][c] = make_uint2(v.x, v.y);
++                b[step & 1][2 * e + 1][c] = make_uint2(v.z, v.w);
++            }
++            // Fill the lanes of the last partial eight-column HMMA group.
++            for (int i = lane; i < ((columns + 7) & ~7) * fragments - columns * fragments; i += 32) {
++                b[step & 1][i % fragments][columns + i / fragments] = make_uint2(0, 0);
++            }
++            asm volatile("bar.sync 0;" ::: "memory");
++        }
++    } else {
++        const int row = ((warp - 3) & 1) * 32 + ((lane >> 2) & 3) * 8;
++        const int col = ((warp - 3) >> 1) * 32;
++        const int pos = (lane & 3) + 4 * h;
++        float acc[4][8] = {};
++        for (int step = 0; step < k / kRoleStep; ++step) {
++            asm volatile("bar.sync 0;" ::: "memory");
++#pragma unroll 4
++            for (int e = 0; e < fragments; ++e) {
++                const uint2 w = a[step & 1][e][row + pos];
++#pragma unroll
++                for (int g = 0; g < 4; ++g) {
++                    if (col + 8 * g < columns) {
++                        const uint2 x = b[step & 1][e][col + 8 * g + pos];
++                        mma884(acc[g], w.x, w.y, x.x, x.y);
++                    }
++                }
++            }
++        }
++#pragma unroll
++        for (int g = 0; g < 4; ++g) {
++#pragma unroll
++            for (int i = 0; i < 8; ++i) {
++                const int c = col + g * 8 + (i & 4) + (lane & 2) + (i & 1);
++                if (c < columns) {
++                    const int r = row_base + row + (lane & 1) + (i & 2) + 4 * h;
++                    out[std::int64_t(sorted[first + c]) * rows + r] = acc[g][i] * factors[first + c];
++                }
++            }
++        }
++    }
++#endif
++}
++
+ } // namespace sm70
+ 
+ template <ggml_type type>
+@@ -195,6 +290,27 @@ void moe_matrix_sm70_launch(const void* const* experts, std::int64_t row_bytes,
+             out);
+         check(cudaGetLastError(), "moe matrix product (sm_70) launch");
+     };
++    if constexpr (type == GGML_TYPE_Q6_K) {
++        // Qwen4-35B's wide resident routed down product. Other Q6_K shapes
++        // retain the general matrix schedule.
++        if (rows == 2048 && k == 512 && max_active == 256 &&
++            pairs >= 2048 * 8 && pairs <= 32768 * 8) {
++            constexpr int width = 2;
++            constexpr int J = sm70::kRoleColumns;
++            static_assert(kMatrixColumnTiles[width] == J);
++            const int listed = (pairs + J - 1) / J + max_active;
++            if (listed > routing.tile_capacity || listed > 65535) {
++                throw std::invalid_argument("gguf moe matrix product (sm_70): too few listed tiles");
++            }
++            const dim3 grid(rows / sm70::kRoleRows, listed, 1);
++            sm70::moe_matrix_role_kernel<type><<<grid, sm70::kRoleThreads, 0, stream>>>(
++                experts, row_bytes, rows, k, k_padded, plane, factors, routing.sorted, routing.bounds,
++                routing.tiles + std::int64_t(width) * routing.tile_capacity, routing.tile_count + width,
++                out);
++            check(cudaGetLastError(), "moe matrix product (sm_70) launch");
++            return;
++        }
++    }
+     // The narrowest tile that holds an active expert's average pairs, as select_moe_launch picks.
+     const int average = (pairs + max_active - 1) / max_active;
+     if (average <= 16) { return launch.template operator()<16>(); }
+diff --git a/tests/ops/test_moe_experts_gguf.cpp b/tests/ops/test_moe_experts_gguf.cpp
+index c0aec632005e4841b256b0b254703ac6c2ad106b..f862dcd12bb23169c8df7e8a24befc138a0260e7 100644
+--- a/tests/ops/test_moe_experts_gguf.cpp
++++ b/tests/ops/test_moe_experts_gguf.cpp
+@@ -1297,6 +1297,14 @@ int main() {
+             failures += wide_call("a3b q4_k/q6_k span", QType::GGUF_Q4_K, QType::GGUF_Q6_K, seed++,
+                                   1224 + tail, 1224);
+         }
++        cudaDeviceProp device{};
++        check(cudaGetDeviceProperties(&device, 0), "MoE test device");
++        if (device.major == 7 && device.minor == 0) {
++            // A 2,049-token call uses the Volta Q6_K schedule. Splitting it into
++            // 1,024 and 1,025 tokens uses the prior schedule for both parts.
++            failures += wide_call("a3b q6_k Volta prefill", Q::GGUF_Q4_K, Q::GGUF_Q6_K, seed++,
++                                  2049, 1024);
++        }
+         use_geometry(2560);
+         failures += wide_call("iq3_xxs/iq4_nl span", QType::GGUF_IQ3_XXS, QType::GGUF_IQ4_NL,
+                               seed++, 1024 + ops::kGgufMoeSplitTokens + 1, 1024);

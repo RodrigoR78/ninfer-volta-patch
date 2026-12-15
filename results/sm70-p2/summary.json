@@ -1,0 +1,1734 @@
+{
+  "hardware": {
+    "gpu": "Tesla PG500-216",
+    "architecture": "sm_70",
+    "ecc": "enabled",
+    "power_limit_w": 150,
+    "cuda": "12.9.41",
+    "driver": "580.196.07"
+  },
+  "artifacts_sha256": {
+    "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer": "01dd7838cd23553cdd128492720acd339ddf852fda264477682026aeacf9c4c7",
+    "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer": "2dae82829102881527d4f8401146638d121c784cdbd622dd7661d9a6ae3d5c7b"
+  },
+  "microbench": {
+    "p1": [
+      {
+        "format": "Q4_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 2260.0,
+        "max_normalized_fp64_error": 3.32e-07
+      },
+      {
+        "format": "Q4_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 1858.6,
+        "max_normalized_fp64_error": 2.7e-07
+      },
+      {
+        "format": "Q4_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 3284.0,
+        "max_normalized_fp64_error": 3.31e-07
+      },
+      {
+        "format": "Q4_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 3088.4,
+        "max_normalized_fp64_error": 2.24e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 2993.2,
+        "max_normalized_fp64_error": 2.84e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 2272.3,
+        "max_normalized_fp64_error": 1.97e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 3928.1,
+        "max_normalized_fp64_error": 4.57e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 3529.7,
+        "max_normalized_fp64_error": 2.6e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 6124.5,
+        "max_normalized_fp64_error": 2.3e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 5169.2,
+        "max_normalized_fp64_error": 1.75e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 8605.7,
+        "max_normalized_fp64_error": 2.24e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 7673.9,
+        "max_normalized_fp64_error": 2.69e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 2102.3,
+        "max_normalized_fp64_error": 2.73e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 1866.8,
+        "max_normalized_fp64_error": 2.39e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 3097.6,
+        "max_normalized_fp64_error": 2.69e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 3136.5,
+        "max_normalized_fp64_error": 3.35e-07
+      }
+    ],
+    "role_split_trial": [
+      {
+        "format": "Q4_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 2680.8,
+        "max_normalized_fp64_error": 3.32e-07
+      },
+      {
+        "format": "Q4_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 2480.1,
+        "max_normalized_fp64_error": 2.7e-07
+      },
+      {
+        "format": "Q4_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 4354.0,
+        "max_normalized_fp64_error": 3.31e-07
+      },
+      {
+        "format": "Q4_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 4236.4,
+        "max_normalized_fp64_error": 2.24e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 2800.6,
+        "max_normalized_fp64_error": 2.84e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 2679.8,
+        "max_normalized_fp64_error": 1.97e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 4768.8,
+        "max_normalized_fp64_error": 4.57e-07
+      },
+      {
+        "format": "Q5_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 4574.2,
+        "max_normalized_fp64_error": 2.6e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 3800.1,
+        "max_normalized_fp64_error": 2.3e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 3705.0,
+        "max_normalized_fp64_error": 1.75e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 6415.4,
+        "max_normalized_fp64_error": 2.24e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 6330.4,
+        "max_normalized_fp64_error": 2.69e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 2443.3,
+        "max_normalized_fp64_error": 2.73e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 2602.0,
+        "max_normalized_fp64_error": 2.39e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 4190.2,
+        "max_normalized_fp64_error": 2.69e-07
+      },
+      {
+        "format": "IQ4_XS",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 4366.3,
+        "max_normalized_fp64_error": 3.35e-07
+      }
+    ],
+    "wide_p1": [
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 8192,
+        "median_us": 14090.2,
+        "max_normalized_fp64_error": 3.43e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 8192,
+        "median_us": 13414.4,
+        "max_normalized_fp64_error": 2.75e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 16384,
+        "median_us": 26272.8,
+        "max_normalized_fp64_error": 3.85e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 16384,
+        "median_us": 25200.6,
+        "max_normalized_fp64_error": 3.85e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 32768,
+        "median_us": 51318.8,
+        "max_normalized_fp64_error": 4.32e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 32768,
+        "median_us": 49290.2,
+        "max_normalized_fp64_error": 3.35e-07
+      }
+    ],
+    "wide_p2": [
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 8192,
+        "median_us": 14190.6,
+        "max_normalized_fp64_error": 3.43e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 8192,
+        "median_us": 11826.2,
+        "max_normalized_fp64_error": 2.75e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 16384,
+        "median_us": 26411.0,
+        "max_normalized_fp64_error": 3.85e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 16384,
+        "median_us": 22497.3,
+        "max_normalized_fp64_error": 3.85e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 32768,
+        "median_us": 51235.0,
+        "max_normalized_fp64_error": 4.32e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 32768,
+        "median_us": 44391.4,
+        "max_normalized_fp64_error": 3.35e-07
+      }
+    ],
+    "p2": [
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 2048,
+        "median_us": 6187.0,
+        "max_normalized_fp64_error": 2.7e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 2048,
+        "median_us": 3766.3,
+        "max_normalized_fp64_error": 1.9e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "gate_up",
+        "tokens": 4096,
+        "median_us": 8591.4,
+        "max_normalized_fp64_error": 3.78e-07
+      },
+      {
+        "format": "Q6_K",
+        "projection": "down",
+        "tokens": 4096,
+        "median_us": 6406.1,
+        "max_normalized_fp64_error": 4.14e-07
+      }
+    ]
+  },
+  "profiles": {
+    "p1": [
+      {
+        "request_sha256": "7da0e80d3cc511a398ca122a2805c5790adbfd74e5197ddf4f36276096833f91",
+        "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+        "prompt_tokens": 8192,
+        "cached": 0,
+        "computed": 8192,
+        "output": 1,
+        "prefill_tps": 3108.2017054808994,
+        "ttft_s": 2.63907310704235,
+        "engine_ttft_s": 2.6371440589999997,
+        "decode_tps": 0.0,
+        "wall_s": 2.639270561048761,
+        "peak_vram_mib": 29642,
+        "path": "root",
+        "generated_ids": null,
+        "width": 2048,
+        "cuda_kernel_total_ms": 2610.485382,
+        "moe_bf16_activation_ms": 27.880775,
+        "matrix_kernels": [
+          {
+            "type": "Q4_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 48,
+            "total_ms": 226.673254
+          },
+          {
+            "type": "Q5_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 87.733225
+          },
+          {
+            "type": "Q5_K",
+            "projection": "down",
+            "role_split": false,
+            "launches": 32,
+            "total_ms": 173.260807
+          },
+          {
+            "type": "Q6_K",
+            "projection": "down",
+            "role_split": false,
+            "launches": 8,
+            "total_ms": 111.310778
+          },
+          {
+            "type": "IQ4_XS",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 68.370282
+          },
+          {
+            "type": "Q8_0",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 80,
+            "total_ms": 107.865914
+          },
+          {
+            "type": "Q8_0",
+            "projection": "down",
+            "role_split": false,
+            "launches": 40,
+            "total_ms": 36.564876
+          }
+        ],
+        "argv": [
+          "/models/ninfer-volta-patch/.work/p1-build/apps/ninfer-serve",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+          "--model-id",
+          "bench",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "40960",
+          "--max-concurrency",
+          "1",
+          "--prefill-chunk",
+          "2048",
+          "--spec",
+          "dflash2",
+          "--cuda-graph",
+          "--kv-dtype",
+          "fp8",
+          "--request-log-jsonl",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-baseline/2048/requests.jsonl",
+          "--device-profile-path",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-baseline/2048/profile.json",
+          "--kv-capacity",
+          "40960",
+          "--ngram-table",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+          "--ngram-residency",
+          "disk",
+          "--kv-resident",
+          "all",
+          "--no-prefix-reuse",
+          "--draft-tokens",
+          "7",
+          "--adaptive-mtp",
+          "--lm-head-draft",
+          "--vision",
+          "--expert-residency",
+          "device"
+        ],
+        "cuda_memory_operations": [
+          {
+            "operation": "[CUDA memset]",
+            "launches": 540,
+            "total_ms": 6.276641
+          },
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "launches": 17,
+            "total_ms": 3.078593
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "launches": 381,
+            "total_ms": 1.156438
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "launches": 2,
+            "total_ms": 0.00256
+          }
+        ]
+      },
+      {
+        "request_sha256": "7da0e80d3cc511a398ca122a2805c5790adbfd74e5197ddf4f36276096833f91",
+        "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+        "prompt_tokens": 8192,
+        "cached": 0,
+        "computed": 8192,
+        "output": 1,
+        "prefill_tps": 3287.837804138216,
+        "ttft_s": 2.4941031449707225,
+        "engine_ttft_s": 2.492061273,
+        "decode_tps": 0.0,
+        "wall_s": 2.4943380689946935,
+        "peak_vram_mib": 30000,
+        "path": "root",
+        "generated_ids": null,
+        "width": 4096,
+        "cuda_kernel_total_ms": 2471.499495,
+        "moe_bf16_activation_ms": 28.1777,
+        "matrix_kernels": [
+          {
+            "type": "Q4_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 48,
+            "total_ms": 232.15309
+          },
+          {
+            "type": "Q5_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 89.054532
+          },
+          {
+            "type": "Q5_K",
+            "projection": "down",
+            "role_split": false,
+            "launches": 32,
+            "total_ms": 177.443467
+          },
+          {
+            "type": "Q6_K",
+            "projection": "down",
+            "role_split": false,
+            "launches": 8,
+            "total_ms": 113.687854
+          },
+          {
+            "type": "IQ4_XS",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 69.987616
+          },
+          {
+            "type": "Q8_0",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 80,
+            "total_ms": 110.571145
+          },
+          {
+            "type": "Q8_0",
+            "projection": "down",
+            "role_split": false,
+            "launches": 40,
+            "total_ms": 37.610921
+          }
+        ],
+        "argv": [
+          "/models/ninfer-volta-patch/.work/p1-build/apps/ninfer-serve",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+          "--model-id",
+          "bench",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "40960",
+          "--max-concurrency",
+          "1",
+          "--prefill-chunk",
+          "4096",
+          "--spec",
+          "dflash2",
+          "--cuda-graph",
+          "--kv-dtype",
+          "fp8",
+          "--request-log-jsonl",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-baseline/4096/requests.jsonl",
+          "--device-profile-path",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-baseline/4096/profile.json",
+          "--kv-capacity",
+          "40960",
+          "--ngram-table",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+          "--ngram-residency",
+          "disk",
+          "--kv-resident",
+          "all",
+          "--no-prefix-reuse",
+          "--draft-tokens",
+          "7",
+          "--adaptive-mtp",
+          "--lm-head-draft",
+          "--vision",
+          "--expert-residency",
+          "device"
+        ],
+        "cuda_memory_operations": [
+          {
+            "operation": "[CUDA memset]",
+            "launches": 275,
+            "total_ms": 5.73309
+          },
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "launches": 7,
+            "total_ms": 2.985921
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "launches": 213,
+            "total_ms": 0.811897
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "launches": 1,
+            "total_ms": 0.001856
+          }
+        ]
+      }
+    ],
+    "p2": [
+      {
+        "request_sha256": "7da0e80d3cc511a398ca122a2805c5790adbfd74e5197ddf4f36276096833f91",
+        "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+        "prompt_tokens": 8192,
+        "cached": 0,
+        "computed": 8192,
+        "output": 1,
+        "prefill_tps": 3109.498957197906,
+        "ttft_s": 2.6372193889692426,
+        "engine_ttft_s": 2.635081858,
+        "decode_tps": 0.0,
+        "wall_s": 2.637491305009462,
+        "peak_vram_mib": 29642,
+        "path": "root",
+        "generated_ids": null,
+        "width": 2048,
+        "cuda_kernel_total_ms": 2608.322834,
+        "moe_bf16_activation_ms": 27.913936,
+        "matrix_kernels": [
+          {
+            "type": "Q4_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 48,
+            "total_ms": 227.608007
+          },
+          {
+            "type": "Q5_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 87.624185
+          },
+          {
+            "type": "Q5_K",
+            "projection": "down",
+            "role_split": false,
+            "launches": 32,
+            "total_ms": 173.775359
+          },
+          {
+            "type": "IQ4_XS",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 68.440022
+          },
+          {
+            "type": "Q8_0",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 80,
+            "total_ms": 108.250667
+          },
+          {
+            "type": "Q8_0",
+            "projection": "down",
+            "role_split": false,
+            "launches": 40,
+            "total_ms": 36.798518
+          },
+          {
+            "type": "Q6_K",
+            "projection": "down",
+            "role_split": true,
+            "launches": 8,
+            "total_ms": 100.161595
+          }
+        ],
+        "argv": [
+          "/models/ninfer-volta-patch/.work/p2-wide-build/apps/ninfer-serve",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+          "--model-id",
+          "bench",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "40960",
+          "--max-concurrency",
+          "1",
+          "--prefill-chunk",
+          "2048",
+          "--spec",
+          "dflash2",
+          "--cuda-graph",
+          "--kv-dtype",
+          "fp8",
+          "--request-log-jsonl",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-final/wide/2048/requests.jsonl",
+          "--device-profile-path",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-final/wide/2048/profile.json",
+          "--kv-capacity",
+          "40960",
+          "--ngram-table",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+          "--ngram-residency",
+          "disk",
+          "--kv-resident",
+          "all",
+          "--no-prefix-reuse",
+          "--draft-tokens",
+          "7",
+          "--adaptive-mtp",
+          "--lm-head-draft",
+          "--vision",
+          "--expert-residency",
+          "device"
+        ],
+        "cuda_memory_operations": [
+          {
+            "operation": "[CUDA memset]",
+            "launches": 540,
+            "total_ms": 6.293247
+          },
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "launches": 16,
+            "total_ms": 2.950019
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "launches": 381,
+            "total_ms": 1.152179
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "launches": 1,
+            "total_ms": 0.001376
+          }
+        ]
+      },
+      {
+        "request_sha256": "7da0e80d3cc511a398ca122a2805c5790adbfd74e5197ddf4f36276096833f91",
+        "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+        "prompt_tokens": 8192,
+        "cached": 0,
+        "computed": 8192,
+        "output": 1,
+        "prefill_tps": 3295.526486524923,
+        "ttft_s": 2.488314714981243,
+        "engine_ttft_s": 2.486263552,
+        "decode_tps": 0.0,
+        "wall_s": 2.4885539249517024,
+        "peak_vram_mib": 30000,
+        "path": "root",
+        "generated_ids": null,
+        "width": 4096,
+        "cuda_kernel_total_ms": 2465.51743,
+        "moe_bf16_activation_ms": 28.226761,
+        "matrix_kernels": [
+          {
+            "type": "Q4_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 48,
+            "total_ms": 232.94075
+          },
+          {
+            "type": "Q5_K",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 88.910221
+          },
+          {
+            "type": "Q5_K",
+            "projection": "down",
+            "role_split": false,
+            "launches": 32,
+            "total_ms": 177.841299
+          },
+          {
+            "type": "IQ4_XS",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 16,
+            "total_ms": 70.656351
+          },
+          {
+            "type": "Q8_0",
+            "projection": "gate_up",
+            "role_split": false,
+            "launches": 80,
+            "total_ms": 110.735764
+          },
+          {
+            "type": "Q8_0",
+            "projection": "down",
+            "role_split": false,
+            "launches": 40,
+            "total_ms": 37.635753
+          },
+          {
+            "type": "Q6_K",
+            "projection": "down",
+            "role_split": true,
+            "launches": 8,
+            "total_ms": 102.736962
+          }
+        ],
+        "argv": [
+          "/models/ninfer-volta-patch/.work/p2-wide-build/apps/ninfer-serve",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+          "--model-id",
+          "bench",
+          "--host",
+          "127.0.0.1",
+          "--port",
+          "18179",
+          "--max-context",
+          "40960",
+          "--max-concurrency",
+          "1",
+          "--prefill-chunk",
+          "4096",
+          "--spec",
+          "dflash2",
+          "--cuda-graph",
+          "--kv-dtype",
+          "fp8",
+          "--request-log-jsonl",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-final/wide/4096/requests.jsonl",
+          "--device-profile-path",
+          "/models/ninfer-volta-patch/.work/runs/p2-q4-final/wide/4096/profile.json",
+          "--kv-capacity",
+          "40960",
+          "--ngram-table",
+          "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+          "--ngram-residency",
+          "disk",
+          "--kv-resident",
+          "all",
+          "--no-prefix-reuse",
+          "--draft-tokens",
+          "7",
+          "--adaptive-mtp",
+          "--lm-head-draft",
+          "--vision",
+          "--expert-residency",
+          "device"
+        ],
+        "cuda_memory_operations": [
+          {
+            "operation": "[CUDA memset]",
+            "launches": 275,
+            "total_ms": 5.751405
+          },
+          {
+            "operation": "[CUDA memcpy Host-to-Device]",
+            "launches": 10,
+            "total_ms": 2.882243
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Device]",
+            "launches": 213,
+            "total_ms": 0.795991
+          },
+          {
+            "operation": "[CUDA memcpy Device-to-Host]",
+            "launches": 1,
+            "total_ms": 0.001376
+          }
+        ]
+      }
+    ],
+    "initial_2048_to_4096_dispatch_trial": [
+      {
+        "width": 2048,
+        "q6_k_down_role_split": false,
+        "prefill_tps": 3091.008874254406
+      },
+      {
+        "width": 4096,
+        "q6_k_down_role_split": false,
+        "prefill_tps": 3286.992762076445
+      }
+    ]
+  },
+  "baseline_server_sha256": "3980a457d09ba6a0d22a3b51a5f0d5411de949aa59a036c9552e93e1f6eaa236",
+  "serve_probe": {
+    "request_sha256": "4d407987a0096f7bbf927c9a31e805bb1d4a9de5a17b3ee16034f07fef5437d5",
+    "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+    "prompt_tokens": 8192,
+    "cached": 0,
+    "computed": 8192,
+    "output": 300,
+    "prefill_tps": 3319.3465717810486,
+    "ttft_s": 2.470459191943519,
+    "engine_ttft_s": 2.468434762,
+    "decode_tps": 86.06105269400706,
+    "wall_s": 5.9449578520143405,
+    "peak_vram_mib": 30002,
+    "path": "root",
+    "generated_ids": null,
+    "output_text_sha256": "c62cc1c2062ce3e3cb28618206fac59726229c2fe39a5d9d930314d1730668b7",
+    "speculative": {
+      "backend": "dflash2",
+      "draft_window": 7,
+      "rounds": 156,
+      "drafted_tokens": 396,
+      "accepted_tokens": 142,
+      "ngram_rounds": 0,
+      "ngram_drafted_tokens": 0,
+      "ngram_accepted_tokens": 0,
+      "rounds_per_window": [
+        40,
+        0,
+        108,
+        8,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "candidate_server_sha256": "53e9ed96a4a4d5edadcbb498b2edeada66880b24b94c55084e53d30fcf30bd95",
+  "candidate_scoring_binary_sha256": "4d27d3212b0f70f4f9a39c85b7147b8e9a2759d9dbefc3eca81fa51d6940b6c6",
+  "candidate_cubin_resources": "REG:115 STACK:0 SHARED:32768 LOCAL:0 CONSTANT[0]:440 TEXTURE:0 SURFACE:0 SAMPLER:0",
+  "moe_op_suite": true,
+  "source_commit": "37b194e4dfde68fe9bd9d287215b23e570bbd325",
+  "artifacts_rehashed": true,
+  "serve_probe_initial_dispatch": {
+    "request_sha256": "4d407987a0096f7bbf927c9a31e805bb1d4a9de5a17b3ee16034f07fef5437d5",
+    "tokens_sha256": "2a31d4cdc7dedae7b9a4bee580850d803d7cb1044c6f8ab6a2cb64cf169090b1",
+    "prompt_tokens": 8192,
+    "cached": 0,
+    "computed": 8192,
+    "output": 300,
+    "prefill_tps": 3302.578301351828,
+    "ttft_s": 2.483044669032097,
+    "engine_ttft_s": 2.4809679829999998,
+    "decode_tps": 75.81613886483994,
+    "wall_s": 6.4269769210368395,
+    "peak_vram_mib": 30002,
+    "path": "root",
+    "generated_ids": null,
+    "output_text_sha256": "a31c471f06f91ad4ffbb49db1ed32bc4a65dab3df9478a389636520236d03ba3",
+    "speculative": {
+      "backend": "dflash2",
+      "draft_window": 7,
+      "rounds": 174,
+      "drafted_tokens": 382,
+      "accepted_tokens": 124,
+      "ngram_rounds": 0,
+      "ngram_drafted_tokens": 0,
+      "ngram_accepted_tokens": 0,
+      "rounds_per_window": [
+        72,
+        0,
+        98,
+        4,
+        0,
+        0,
+        0
+      ]
+    }
+  },
+  "qa_evidence_root": ".work/runs/p2-q4-final",
+  "restored_service_profile": "qwen4-35b-a3b-volta-revival",
+  "scoring": {
+    "p1": {
+      "perplexity": 37.97599888050856,
+      "targets_sha256": "14f8e358a7c0a63d73155bd8f11ddb2df44592fd03866aff6e0677f467b3812f",
+      "forward_widths": [
+        2048,
+        2048,
+        2048,
+        2047
+      ],
+      "peak_head_rows": 512,
+      "logits_sha256": "cadf49772dc55e00e2cc02860b54b94249a5b569b11b7fe0e71e0319fd0cba37",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/p1-build/qualification/score",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+        "--text",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/quality/35b-quality-p1/text.txt",
+        "--context",
+        "8192",
+        "--disjoint",
+        "--kv-dtype",
+        "fp8",
+        "--output",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/quality/35b-quality-p1/report",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "disk",
+        "--kv-resident",
+        "all"
+      ]
+    },
+    "p1-relink": {
+      "perplexity": 38.00947989344051,
+      "targets_sha256": "14f8e358a7c0a63d73155bd8f11ddb2df44592fd03866aff6e0677f467b3812f",
+      "forward_widths": [
+        2048,
+        2048,
+        2048,
+        2047
+      ],
+      "peak_head_rows": 512,
+      "logits_sha256": "a60b80ce4b1c60d2153b6bff7839eace5597ea036c967e5abccc470c86faa4b5",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/p2-score-control/qualification/score",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+        "--text",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/quality/35b-quality-p1-relink/text.txt",
+        "--context",
+        "8192",
+        "--disjoint",
+        "--kv-dtype",
+        "fp8",
+        "--output",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/quality/35b-quality-p1-relink/report",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "disk",
+        "--kv-resident",
+        "all"
+      ]
+    },
+    "p2": {
+      "perplexity": 38.00314438857068,
+      "targets_sha256": "14f8e358a7c0a63d73155bd8f11ddb2df44592fd03866aff6e0677f467b3812f",
+      "forward_widths": [
+        2048,
+        2048,
+        2048,
+        2047
+      ],
+      "peak_head_rows": 512,
+      "logits_sha256": "81cedcd48ad4435cfe516e20c4c8c023cda40bedd737d50ab4e3f9ed876aa80d",
+      "argv": [
+        "/models/ninfer-volta-patch/.work/p2-build/qualification/score",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+        "--text",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/quality/35b-quality-p2/text.txt",
+        "--context",
+        "8192",
+        "--disjoint",
+        "--kv-dtype",
+        "fp8",
+        "--output",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/quality/35b-quality-p2/report",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "disk",
+        "--kv-resident",
+        "all"
+      ]
+    },
+    "logits": [
+      {
+        "position": 127,
+        "domain": 248077,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "max_abs": 0.0,
+        "stock_top1": 279,
+        "patched_top1": 279,
+        "stock_max": 21.25,
+        "patched_max": 21.25,
+        "stock_at_patched_top1": 21.25,
+        "patched_at_stock_top1": 21.25,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 2047,
+        "domain": 248077,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "max_abs": 0.0,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.25,
+        "patched_max": 19.25,
+        "stock_at_patched_top1": 19.25,
+        "patched_at_stock_top1": 19.25,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 4095,
+        "domain": 248077,
+        "mae": 0.028866693158671904,
+        "rmse": 0.03714650732309812,
+        "max_abs": 0.203125,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.375,
+        "patched_max": 19.375,
+        "stock_at_patched_top1": 19.375,
+        "patched_at_stock_top1": 19.375,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 8189,
+        "domain": 248077,
+        "mae": 0.03718684050633638,
+        "rmse": 0.04741177085445774,
+        "max_abs": 0.25,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.5,
+        "patched_max": 19.5,
+        "stock_at_patched_top1": 19.5,
+        "patched_at_stock_top1": 19.5,
+        "stock_ties": 1,
+        "patched_ties": 1
+      }
+    ],
+    "p1_relink_vs_p2_logits": [
+      {
+        "position": 127,
+        "domain": 248077,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "max_abs": 0.0,
+        "stock_top1": 279,
+        "patched_top1": 279,
+        "stock_max": 21.25,
+        "patched_max": 21.25,
+        "stock_at_patched_top1": 21.25,
+        "patched_at_stock_top1": 21.25,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 2047,
+        "domain": 248077,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "max_abs": 0.0,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.25,
+        "patched_max": 19.25,
+        "stock_at_patched_top1": 19.25,
+        "patched_at_stock_top1": 19.25,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 4095,
+        "domain": 248077,
+        "mae": 0.032509842687250975,
+        "rmse": 0.041377142364728205,
+        "max_abs": 0.5,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.375,
+        "patched_max": 19.375,
+        "stock_at_patched_top1": 19.375,
+        "patched_at_stock_top1": 19.375,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 8189,
+        "domain": 248077,
+        "mae": 0.023665667876198834,
+        "rmse": 0.0301876805121964,
+        "max_abs": 0.140625,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.5,
+        "patched_max": 19.5,
+        "stock_at_patched_top1": 19.5,
+        "patched_at_stock_top1": 19.5,
+        "stock_ties": 1,
+        "patched_ties": 1
+      }
+    ],
+    "p1_initial_vs_p1_relink_logits": [
+      {
+        "position": 127,
+        "domain": 248077,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "max_abs": 0.0,
+        "stock_top1": 279,
+        "patched_top1": 279,
+        "stock_max": 21.25,
+        "patched_max": 21.25,
+        "stock_at_patched_top1": 21.25,
+        "patched_at_stock_top1": 21.25,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 2047,
+        "domain": 248077,
+        "mae": 0.0,
+        "rmse": 0.0,
+        "max_abs": 0.0,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.25,
+        "patched_max": 19.25,
+        "stock_at_patched_top1": 19.25,
+        "patched_at_stock_top1": 19.25,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 4095,
+        "domain": 248077,
+        "mae": 0.0390986059059883,
+        "rmse": 0.04896529949452224,
+        "max_abs": 0.375,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.375,
+        "patched_max": 19.375,
+        "stock_at_patched_top1": 19.375,
+        "patched_at_stock_top1": 19.375,
+        "stock_ties": 1,
+        "patched_ties": 1
+      },
+      {
+        "position": 8189,
+        "domain": 248077,
+        "mae": 0.03564123914520375,
+        "rmse": 0.045599612689957325,
+        "max_abs": 0.21875,
+        "stock_top1": 4011,
+        "patched_top1": 4011,
+        "stock_max": 19.5,
+        "patched_max": 19.5,
+        "stock_at_patched_top1": 19.5,
+        "patched_at_stock_top1": 19.5,
+        "stock_ties": 1,
+        "patched_ties": 1
+      }
+    ]
+  },
+  "cold_35b": {
+    "p1": {
+      "argv": [
+        "/models/ninfer-volta-patch/.work/p1-build/apps/ninfer-serve",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/p1-release/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/p1-release/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "disk",
+        "--kv-resident",
+        "all",
+        "--no-prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7"
+      ],
+      "measurements": [
+        {
+          "request_sha256": "cefc6ae3a5a9814d9ea3f65231ce32b9e807f89fe2cd3dd4c82791d3be54d771",
+          "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
+          "prompt_tokens": 32768,
+          "cached": 0,
+          "computed": 32768,
+          "output": 1000,
+          "prefill_tps": 3219.180265214009,
+          "ttft_s": 10.186430630041286,
+          "engine_ttft_s": 10.179831698,
+          "decode_tps": 123.227564133235,
+          "wall_s": 18.29366155003663,
+          "peak_vram_mib": 31066,
+          "path": "root",
+          "model": "35b",
+          "engine": "ninfer-volta-patch",
+          "arm": "patched",
+          "depth": 32768,
+          "backend": "dflash2",
+          "prefill_s": 10.178988842,
+          "decode_s": 8.106952426,
+          "finish": "output_limit",
+          "client_decode_tps": 123.22333110508879,
+          "speculative": {
+            "backend": "dflash2",
+            "draft_window": 7,
+            "rounds": 492,
+            "drafted_tokens": 3444,
+            "accepted_tokens": 506,
+            "ngram_rounds": 0,
+            "ngram_drafted_tokens": 0,
+            "ngram_accepted_tokens": 0,
+            "rounds_per_window": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              492
+            ]
+          },
+          "endpoint": "/v1/completions",
+          "output_text_sha256": "ad78e0cd20c8f6cbc162055bffae77d641af14f2fc41992adcad78eae1241dd3"
+        },
+        {
+          "request_sha256": "fe470ea9fe6a29b4ecde23fc1a407cc2cf339b129250bfb2edecf6ec761614b9",
+          "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
+          "prompt_tokens": 65536,
+          "cached": 0,
+          "computed": 65536,
+          "output": 1000,
+          "prefill_tps": 3142.06877239722,
+          "ttft_s": 20.870457822980825,
+          "engine_ttft_s": 20.858651436000002,
+          "decode_tps": 107.09308977573795,
+          "wall_s": 30.19926080899313,
+          "peak_vram_mib": 31066,
+          "path": "root",
+          "model": "35b",
+          "engine": "ninfer-volta-patch",
+          "arm": "patched",
+          "depth": 65536,
+          "backend": "dflash2",
+          "prefill_s": 20.857595663,
+          "decode_s": 9.328332968,
+          "finish": "output_limit",
+          "client_decode_tps": 107.08769404798342,
+          "speculative": {
+            "backend": "dflash2",
+            "draft_window": 7,
+            "rounds": 577,
+            "drafted_tokens": 4039,
+            "accepted_tokens": 422,
+            "ngram_rounds": 0,
+            "ngram_drafted_tokens": 0,
+            "ngram_accepted_tokens": 0,
+            "rounds_per_window": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              577
+            ]
+          },
+          "endpoint": "/v1/completions",
+          "output_text_sha256": "d684defa378e86a74cbc65f78dc4a4b2e09f5116684c67367b643fd6c43bc774"
+        },
+        {
+          "request_sha256": "b474741086f9f3e694942d71d4b962930f2cc170ac8f9c804047ec4b7646cb1c",
+          "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
+          "prompt_tokens": 131072,
+          "cached": 0,
+          "computed": 131072,
+          "output": 1000,
+          "prefill_tps": 3000.6936407650705,
+          "ttft_s": 43.70506102399668,
+          "engine_ttft_s": 43.682343157,
+          "decode_tps": 117.66512462916683,
+          "wall_s": 52.195932344999164,
+          "peak_vram_mib": 31066,
+          "path": "root",
+          "model": "35b",
+          "engine": "ninfer-volta-patch",
+          "arm": "patched",
+          "depth": 131072,
+          "backend": "dflash2",
+          "prefill_s": 43.680567126,
+          "decode_s": 8.490196251,
+          "finish": "output_limit",
+          "client_decode_tps": 117.65576961800566,
+          "speculative": {
+            "backend": "dflash2",
+            "draft_window": 7,
+            "rounds": 495,
+            "drafted_tokens": 3465,
+            "accepted_tokens": 504,
+            "ngram_rounds": 0,
+            "ngram_drafted_tokens": 0,
+            "ngram_accepted_tokens": 0,
+            "rounds_per_window": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              495
+            ]
+          },
+          "endpoint": "/v1/completions",
+          "output_text_sha256": "43686ac69651beea01ff48ef1013fd94fd8166e0b6681a7bb17689097a27ef38"
+        }
+      ]
+    },
+    "p2": {
+      "argv": [
+        "/models/ninfer-volta-patch/.work/p2-wide-build/apps/ninfer-serve",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+        "--model-id",
+        "bench",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "18179",
+        "--max-context",
+        "133120",
+        "--max-concurrency",
+        "1",
+        "--prefill-chunk",
+        "4096",
+        "--spec",
+        "dflash2",
+        "--cuda-graph",
+        "--kv-dtype",
+        "fp8",
+        "--request-log-jsonl",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/readme-cold/35b-patched/requests.jsonl",
+        "--device-profile-path",
+        "/models/ninfer-volta-patch/.work/runs/p2-q4-final/readme-cold/35b-patched/profile.json",
+        "--kv-capacity",
+        "133120",
+        "--ngram-table",
+        "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+        "--ngram-residency",
+        "disk",
+        "--kv-resident",
+        "all",
+        "--no-prefix-reuse",
+        "--draft-tokens",
+        "7",
+        "--lm-head-draft",
+        "--vision",
+        "--adaptive-mtp",
+        "--draft-min-p",
+        "0.5",
+        "--lookup-ngram",
+        "8",
+        "--lookup-draft-tokens",
+        "7"
+      ],
+      "measurements": [
+        {
+          "request_sha256": "cefc6ae3a5a9814d9ea3f65231ce32b9e807f89fe2cd3dd4c82791d3be54d771",
+          "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
+          "prompt_tokens": 32768,
+          "cached": 0,
+          "computed": 32768,
+          "output": 1000,
+          "prefill_tps": 3222.0946278343517,
+          "ttft_s": 10.177368576987647,
+          "engine_ttft_s": 10.170473299000001,
+          "decode_tps": 117.1859566419259,
+          "wall_s": 18.70255655492656,
+          "peak_vram_mib": 31066,
+          "path": "root",
+          "model": "35b",
+          "engine": "ninfer-volta-patch",
+          "arm": "patched",
+          "depth": 32768,
+          "backend": "dflash2",
+          "prefill_s": 10.169782016,
+          "decode_s": 8.524912273,
+          "finish": "output_limit",
+          "client_decode_tps": 117.18216684314363,
+          "speculative": {
+            "backend": "dflash2",
+            "draft_window": 7,
+            "rounds": 523,
+            "drafted_tokens": 3661,
+            "accepted_tokens": 475,
+            "ngram_rounds": 0,
+            "ngram_drafted_tokens": 0,
+            "ngram_accepted_tokens": 0,
+            "rounds_per_window": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              523
+            ]
+          },
+          "endpoint": "/v1/completions",
+          "output_text_sha256": "716539a67a2c2feacaf015d09f925156547e83d893b627cb7cd7fa8849f41440"
+        },
+        {
+          "request_sha256": "fe470ea9fe6a29b4ecde23fc1a407cc2cf339b129250bfb2edecf6ec761614b9",
+          "tokens_sha256": "47cf90bab08754316cdb388e7dc1bc77d41c34768c77d4b2f4629b57d91184ce",
+          "prompt_tokens": 65536,
+          "cached": 0,
+          "computed": 65536,
+          "output": 1000,
+          "prefill_tps": 3129.088417833007,
+          "ttft_s": 20.972682955907658,
+          "engine_ttft_s": 20.95080186,
+          "decode_tps": 116.49774493262721,
+          "wall_s": 29.548640036955476,
+          "peak_vram_mib": 31066,
+          "path": "root",
+          "model": "35b",
+          "engine": "ninfer-volta-patch",
+          "arm": "patched",
+          "depth": 65536,
+          "backend": "dflash2",
+          "prefill_s": 20.944118941,
+          "decode_s": 8.575273286,
+          "finish": "output_limit",
+          "client_decode_tps": 116.48845610569931,
+          "speculative": {
+            "backend": "dflash2",
+            "draft_window": 7,
+            "rounds": 511,
+            "drafted_tokens": 3577,
+            "accepted_tokens": 487,
+            "ngram_rounds": 0,
+            "ngram_drafted_tokens": 0,
+            "ngram_accepted_tokens": 0,
+            "rounds_per_window": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              511
+            ]
+          },
+          "endpoint": "/v1/completions",
+          "output_text_sha256": "cacdeeb59473b4fc0bd38e2f6ddd97e265a510dd201aede4a8883a18b0424018"
+        },
+        {
+          "request_sha256": "b474741086f9f3e694942d71d4b962930f2cc170ac8f9c804047ec4b7646cb1c",
+          "tokens_sha256": "3777ba2118786375f57ea269988f93b7b24a23ea39b4c55ea63dba72b22e886d",
+          "prompt_tokens": 131072,
+          "cached": 0,
+          "computed": 131072,
+          "output": 1000,
+          "prefill_tps": 3007.994387293973,
+          "ttft_s": 43.60105629195459,
+          "engine_ttft_s": 43.576186770999996,
+          "decode_tps": 115.35748987962506,
+          "wall_s": 52.26174763799645,
+          "peak_vram_mib": 31066,
+          "path": "root",
+          "model": "35b",
+          "engine": "ninfer-volta-patch",
+          "arm": "patched",
+          "depth": 131072,
+          "backend": "dflash2",
+          "prefill_s": 43.574549392,
+          "decode_s": 8.660035868,
+          "finish": "output_limit",
+          "client_decode_tps": 115.34875913301849,
+          "speculative": {
+            "backend": "dflash2",
+            "draft_window": 7,
+            "rounds": 507,
+            "drafted_tokens": 3549,
+            "accepted_tokens": 491,
+            "ngram_rounds": 0,
+            "ngram_drafted_tokens": 0,
+            "ngram_accepted_tokens": 0,
+            "rounds_per_window": [
+              0,
+              0,
+              0,
+              0,
+              0,
+              0,
+              507
+            ]
+          },
+          "endpoint": "/v1/completions",
+          "output_text_sha256": "56fb78df7801d29648265da10b07500e3a2018a738d44c08efaf531d860d02ae"
+        }
+      ]
+    },
+    "32k_initial_run": {
+      "request_sha256": "cefc6ae3a5a9814d9ea3f65231ce32b9e807f89fe2cd3dd4c82791d3be54d771",
+      "tokens_sha256": "147e9a328eb7183a67e37ee4cd8aac9a54b794ac1a9cc80fa77d3d47e718dfea",
+      "prompt_tokens": 32768,
+      "cached": 0,
+      "computed": 32768,
+      "output": 1000,
+      "prefill_tps": 2880.1113881110527,
+      "ttft_s": 11.38470347598195,
+      "engine_ttft_s": 11.378180177,
+      "decode_tps": 92.77497332096839,
+      "wall_s": 22.1639519269811,
+      "peak_vram_mib": 31066,
+      "path": "root",
+      "model": "35b",
+      "engine": "ninfer-volta-patch",
+      "arm": "patched",
+      "depth": 32768,
+      "backend": "dflash2",
+      "prefill_s": 11.377337743,
+      "decode_s": 10.767990162,
+      "finish": "output_limit",
+      "client_decode_tps": 92.67807533533573,
+      "speculative": {
+        "backend": "dflash2",
+        "draft_window": 7,
+        "rounds": 530,
+        "drafted_tokens": 3710,
+        "accepted_tokens": 469,
+        "ngram_rounds": 0,
+        "ngram_drafted_tokens": 0,
+        "ngram_accepted_tokens": 0,
+        "rounds_per_window": [
+          0,
+          0,
+          0,
+          0,
+          0,
+          0,
+          530
+        ]
+      },
+      "endpoint": "/v1/completions",
+      "output_text_sha256": "7a86ff1234d52f769c42ff1e019b378b024dfc08a7e4921e629d77a7c7a8704c"
+    },
+    "32k_repeat_argv": [
+      "/models/ninfer-volta-patch/.work/p2-wide-build/apps/ninfer-serve",
+      "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-UD-Q4_K_M-DFlash2-Q8_0-ninfer-v3.ninfer",
+      "--model-id",
+      "bench",
+      "--host",
+      "127.0.0.1",
+      "--port",
+      "18179",
+      "--max-context",
+      "133120",
+      "--max-concurrency",
+      "1",
+      "--prefill-chunk",
+      "4096",
+      "--spec",
+      "dflash2",
+      "--cuda-graph",
+      "--kv-dtype",
+      "fp8",
+      "--request-log-jsonl",
+      "/models/ninfer-volta-patch/.work/runs/p2-q4-final/readme-32k-repeat/35b-patched/requests.jsonl",
+      "--device-profile-path",
+      "/models/ninfer-volta-patch/.work/runs/p2-q4-final/readme-32k-repeat/35b-patched/profile.json",
+      "--kv-capacity",
+      "133120",
+      "--ngram-table",
+      "/models/ninfer/qwen4-35b-a3b-wavecut/Qwen4-35B-A3B-ngram-table-BF16-ninfer-v3.ninfer",
+      "--ngram-residency",
+      "disk",
+      "--kv-resident",
+      "all",
+      "--no-prefix-reuse",
+      "--draft-tokens",
+      "7",
+      "--lm-head-draft",
+      "--vision",
+      "--adaptive-mtp",
+      "--draft-min-p",
+      "0.5",
+      "--lookup-ngram",
+      "8",
+      "--lookup-draft-tokens",
+      "7"
+    ]
+  }
+}
