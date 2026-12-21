@@ -12,10 +12,12 @@ indexer, and the two-stage GDN kernel publishing upstream's stop states.
 `qualification/scoring.patch` follows upstream's new `score()` while keeping
 2,048-token prompt calls and head tiles of at most 512 rows.
 
-`0006`–`0011` add a tensor-core path for the Qwen vision tower on SM70: packed
+`0006`–`0012` add a tensor-core path for the Qwen vision tower on SM70: packed
 vision attention on WMMA FP16 with FP32 accumulation in a single pass with K/V
-prefetch, a wide FP16 route for the BF16 `fc2` weight (K = 4,304), and an FP32
-score-scale fix for large logits. `NINFER_VOLTA_PACKED_ATTN=0` and
+prefetch, a wide FP16 route for the BF16 `fc2` weight (K = 4,304), an FP32
+score-scale fix for large logits, and (`0012`) a tensor-core correction pass for
+softmax probabilities below 2^-23 of the row offset plus a safe-mode recompute
+(power-of-two restaging) for finite BF16 values beyond 65,504. `NINFER_VOLTA_PACKED_ATTN=0` and
 `NINFER_VOLTA_Q45_GEMM=0` restore the generic kernels.
 
 On the 35B Q4_K_M server, a cold 2,560 px image fell from `11.65 s` to

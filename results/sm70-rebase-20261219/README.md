@@ -1,4 +1,4 @@
-# Rebase onto 2026-12-19.11 and SM70 vision attention (0006–0011)
+# Rebase onto 2026-12-19.11 and SM70 vision attention (0006–0012)
 
 This qualification covers the series on `iamwavecut/ninfer-all` release `2026-12-19.11`
 (`474a055cb43a3327ef132fbf3a3e3333b9585fa7`): `0001`–`0005` rebased from `2026-12-09.1`
@@ -40,13 +40,14 @@ stated; decode varies by about ±5% between runs on this host.
 | `0009-sm70-bf16-wide-route-odd-k` | BF16 weights with K % 8 == 0 and K % 64 != 0 (vision `fc2`, K = 4,304) take the wide FP16 CUTLASS route from 65 columns instead of cuBLAS SIMT `magma_sgemmEx` | on | `NINFER_VOLTA_Q45_GEMM=0` |
 | `0010-tests-softmax-plain-packed-only` | `ninfer_softmax_attention_test --plain-packed-only` runs only the plain / packed suite | test only | — |
 | `0011-sm70-vision-attn-fp32-score-scale` | Q staged unscaled (BF16→FP16 exact), scale applied to FP32 scores: removes ~2^-11 relative error on large logits; adds `LargeLogitsHigh` profile | on | revert patch |
+| `0012-sm70-vision-attn-tail-and-range` | P staged ×2^7 (P ≥ 2^-23 keep ≥ 8 significant bits); a warp holding smaller P first runs a tensor-core correction pass with what FP16 loses (×2^22). Finite BF16 beyond 65,504 shows up as a non-finite score or output and the tile is recomputed with Q/K/V restaged ×2^-e. Adds `ProbabilityTail` and `WideRange` profiles | on | revert patch |
 
 ## Operation tests
 
 All 22 tests pass on the patched build ([logs](raw/logs/)): the 20 that `build_checks.py --tests`
 selects for this tree, plus `ninfer_qsa_indexer_test` (touched by `0004`) and
 `ninfer_moe_experts_gguf_test` (`0005`). Also passing: `ninfer_softmax_attention_test
---plain-packed-only` (`0006`–`0008`, `0010`, `0011`) and `ninfer_linear_bf16_a16_test` with
+--plain-packed-only` (`0006`–`0008`, `0010`–`0012`) and `ninfer_linear_bf16_a16_test` with
 `NINFER_VOLTA_Q45_GEMM=0` (`0009` off).
 
 ## Teacher-forced quality (`measure.py` `quality()`)
@@ -131,10 +132,54 @@ Patched copy (512 tokens, every draft accepted): 35B 338 / 336 / 332 tok/s and 2
 32K / 64K / 128K. Patched warm replay: the repeat reuses 32,767 / 65,535 / 131,071 of the prompt tokens on 27B
 (TTFT 0.08 / 0.10 / 0.36 s) and 32,512 / 65,280 / 130,560 on 35B (TTFT 0.40 / 0.38 / 0.71 s).
 
+## Review follow-up 2: probability tail and BF16 range (`0012`)
+
+`0012` (tree `6102d16e5`, all twelve patches apply with `git am` on `474a055c`) keeps the two FP16 staging limits
+from the automated review out of the results:
+
+- **Probability tail.** P is staged times 2^7 (at most 2^15), so every P ≥ 2^-23 of the row offset keeps at least
+  8 significant bits, the precision of the generic kernel's BF16 P. A warp holding a smaller P first runs a
+  tensor-core correction pass over the 16-key steps that hold one: what the FP16 rounding of P × 2^7 loses, staged
+  times 2^22 into the same O (scaled to that unit around the pass). Only P below 2^-53 of the offset are dropped.
+- **BF16 beyond 65,504.** Staging is unchanged. A finite value beyond FP16's range shows up as a non-finite score
+  (an FP32 sum per key block) or output, and only then the block recomputes the tile in safe mode: each Q tile and
+  K/V block restaged times 2^-e, Q's and K's exponents folded into the FP32 score scale, V's only growing across
+  key blocks (O rescaled when it does). Safe-mode staging is out of line.
+
+Kernel: 255 registers, `STACK:0 LOCAL:0`, still 2 blocks/SM.
+
+**Regression cases** (`--plain-packed-only`, [logs](raw/p2fix/)). On `0011` all four fail: the review's case
+returns 0 instead of 0.108509, the wide-range cases return non-finite values. On `0012` all pass:
+
+| Case | Reference max | Max abs error | Relative L2 / limit |
+|---|---|---|---|
+| Probability tail, T = 4,096 (the review's case) | 0.10851 | 0.00011 | 0.41 |
+| Probability tail, 2 segments, dominant key in block 2 | 13.31 | 0.00055 | 0.016 |
+| Wide range, 3 segments (cu-arena) | 131,072 | 411 | 0.32 |
+| Wide range, 3 segments (uniform) | 131,988 | 455 | 0.29 |
+
+`ninfer_softmax_attention_test` (full, run with llama-swap unloaded: its causal-cache case needs more memory than is
+free next to a loaded model) and `--plain-packed-only` pass.
+
+**Speed.** Isolated kernel ([kernel-bench.cu](raw/p2fix/kernel-bench.cu), [numbers](raw/p2fix/kernel-bench.txt)):
+within 3% of `0011` on ordinary logits; when most blocks need the tail pass (wide logit spreads) up to +55%.
+Same server and images as above, `0011` and `0012` built from the same tree and measured in the same window
+(cold / repeat s; [logs](raw/p2fix/)):
+
+| Width | `0011` | `0012` | `0012` without the tail pass (diagnostic build) |
+|---|---|---|---|
+| 1024 | 0.37 / 0.37 | 0.37 / 0.37 | 0.36 / 0.36 |
+| 1920 | 1.73 / 0.78 | 1.79 / 0.78 | 1.72 / 0.78 |
+| 2560 | 3.28 / 1.24 | 3.58 / 1.25 | 3.36 / 1.24 |
+
+The cold vision tower costs 3–9% more than `0011` (still 2.6–3.3× faster than stock), nearly all of it the tail
+pass: real vision activations hold P below 2^-23 of the offset in many blocks. Greedy parity with stock is still
+byte-identical and the 2,560 px log-reading check is correct.
+
 ## Not covered
 
 - Donor (`ninfer-volta`) arms and the README's historical long-context tables were not re-measured; the tables above are
   the current-base comparison.
 - No Nsight profiles or `memcheck` runs on this base.
-- The P2 numerical-range findings from the automated review (FP16 probability-tail underflow, BF16 K/V above the FP16
-  range) are left for a follow-up change with regression cases.
+- The FP16 probability tail and the BF16 range (automated review, P2) are handled by `0012`; see
+  [Review follow-up 2](#review-follow-up-2-probability-tail-and-bf16-range-0012).
