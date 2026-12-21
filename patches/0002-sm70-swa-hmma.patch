@@ -1,4 +1,4 @@
-From 0b76315baaab90ad5b93e7fecff71aa9519d8747 Mon Sep 17 00:00:00 2001
+From 3867e6ef7562c546eabb927e298b313dd20f693f Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 07:23:33 +0000
 Subject: [PATCH 02/11] D1: SM70 tensor-core split partials for the window-2048

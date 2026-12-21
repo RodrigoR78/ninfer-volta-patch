@@ -1,4 +1,4 @@
-From 0c826d2c43d16213e80ede537186ec1e2ae07890 Mon Sep 17 00:00:00 2001
+From b83286fd4f9d58f0bf947ae7ff9fdde21895a4f4 Mon Sep 17 00:00:00 2001
 From: "sbedard18@gmail.com" <sbedard18@gmail.com>
 Date: Thu, 10 Dec 2026 21:27:11 +0000
 Subject: [PATCH 01/11] Port qualified Volta prefill and narrow decode kernels

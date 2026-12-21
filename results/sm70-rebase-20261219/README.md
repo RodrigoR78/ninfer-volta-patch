@@ -89,13 +89,52 @@ The xbench image pass (one cold request each, different prompt) agrees: 1024 / 1
 switches off. The 2560 px log-reading check (IP on line 12, status on line 27) is correct on all
 arms.
 
+## Artifacts
+
+Same files in every arm; SHA-256 and sizes in [artifacts.sha256](artifacts.sha256). They are local conversions, not the
+release files in `results/artifacts.sha256`, so the numbers here compare arms on identical weights rather than reproduce
+the ledger's runs.
+
+## Review follow-up (after the first push)
+
+Rebuilt with the three review fixes (0007 message, 0007 shared-memory term, 0011 comments; tree `c661979b3`).
+`ninfer_softmax_attention_test` (full and `--plain-packed-only`) passes, greedy parity is still byte-identical to stock,
+and image times are unchanged (1,920 / 2,560 px cold 1.72 / 3.28 s). Logs: [raw/followup-log.txt](raw/followup-log.txt).
+
+### Cache checks (`cache_checks.py`)
+
+All seven checks pass on both models: cold miss, exact reuse with identical text, branch reuse, restore after pressure
+with identical text, host tier used, evictions, host-to-device restore traffic. [checks](raw/cache/)
+
+| Model | Host capacity | Host occupied | Restore H2D | Evictions |
+|---|---|---|---|---|
+| 35B | 110.1 GB | 1.06 GB | 160 MB | 1 |
+| 27B | 110.7 GB | 1.77 GB | 431 MB | 325 |
+
+### Long context (`long_context.py`, chunk 2,048, 1,000-token prose output, 512-token copy)
+
+35B runs use `--full-draft-head` (our artifact stores no separate proposal head, so the default indexed head refuses
+to load). With this artifact the stock binary reports `mtp` as its speculative backend while the patched binary runs
+`dflash2`, so the 35B decode column compares different drafters; prefill and TTFT compare the same work.
+[measurements](raw/long/)
+
+| Model | Depth | Stock prefill tok/s / TTFT s | Patched prefill tok/s / TTFT s | Stock decode | Patched decode |
+|---|---|---|---|---|---|
+| 35B | 32,768 | 2,341 / 14.01 | 2,809 / 11.68 | 93.3 (mtp) | 105.6 (dflash2) |
+| 35B | 65,536 | 2,329 / 28.16 | 2,774 / 23.65 | 100.5 (mtp) | 112.7 (dflash2) |
+| 35B | 131,072 | 2,050 / 63.99 | 2,694 / 48.71 | 96.2 (mtp) | 104.4 (dflash2) |
+| 27B | 32,768 | 583 / 56.23 | 714 / 45.88 | 30.5 | 31.5 |
+| 27B | 65,536 | 479 / 136.95 | 630 / 104.03 | 29.9 | 30.1 |
+| 27B | 131,072 | 355 / 369.77 | 510 / 257.01 | 25.5 | 26.8 |
+
+Patched copy (512 tokens, every draft accepted): 35B 338 / 336 / 332 tok/s and 27B 143 / 127 / 103 tok/s at
+32K / 64K / 128K. Patched warm replay: the repeat reuses 32,767 / 65,535 / 131,071 of the prompt tokens on 27B
+(TTFT 0.08 / 0.10 / 0.36 s) and 32,512 / 65,280 / 130,560 on 35B (TTFT 0.40 / 0.38 / 0.71 s).
+
 ## Not covered
 
-- Long-context tables in the top-level README (64K–128K head/KV sweeps, copy, warm replay) were not
-  re-measured on this base.
-- Earlier per-patch stepwise vision measurements (35B, 2560 px steady 11.39 → 4.87 → 4.15 → 3.66 →
-  3.23 s for base → `0006` → `0007` → `0008` → `0009`) were taken on the previous base and are not
-  repeated here.
-- No Nsight profiles, `memcheck` or `cache_checks.py` runs on this base.
-- The tree measured here differs from the committed patches only in two source comments
-  (provenance wording); the patches were regenerated with `--full-index` afterwards.
+- Donor (`ninfer-volta`) arms and the README's historical long-context tables were not re-measured; the tables above are
+  the current-base comparison.
+- No Nsight profiles or `memcheck` runs on this base.
+- The P2 numerical-range findings from the automated review (FP16 probability-tail underflow, BF16 K/V above the FP16
+  range) are left for a follow-up change with regression cases.

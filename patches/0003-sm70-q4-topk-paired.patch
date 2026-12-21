@@ -1,4 +1,4 @@
-From 4505a319c3f6b0871fa3d6ede25c0eadbe801943 Mon Sep 17 00:00:00 2001
+From 7653d8972edae1aced9af005e0a677461c289e43 Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Fri, 11 Dec 2026 14:22:01 +0000
 Subject: [PATCH 03/11] D8a: issue two groups of Q4 proposal-head loads per

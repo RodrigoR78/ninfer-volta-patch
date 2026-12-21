@@ -1,4 +1,4 @@
-From 0070c08493376276fa9bb16f8fd8196200b012c1 Mon Sep 17 00:00:00 2001
+From 956a1562bc188564afacbaa09993c5b543268be8 Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 23:22:36 +0000
 Subject: [PATCH 07/11] ops: single-pass Volta vision attention with a lazily
@@ -16,17 +16,17 @@ rows, rescales them by 2^(m_old - m_new) and reloads them; after the first key
 block that is rare. NINFER_VOLTA_PACKED_ATTN=0 still selects the generic kernel.
 
 Tests: ninfer_softmax_attention_test gains a LargeLogits input profile (K scale
-x1/x24/x6/x60 per 64-key block, forces offset moves) on uniform and cu-seqlens
+x1/x20/x5/x30 per 64-key block, forces offset moves) on uniform and cu-seqlens
 segments plus a 1024-token plain case.
 
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>
 ---
- .../dense/packed/volta_wmma.cuh               | 131 ++++++++++--------
+ .../dense/packed/volta_wmma.cuh               | 130 ++++++++++--------
  .../softmax_attention/plain_and_packed.cpp    |  39 +++++-
- 2 files changed, 108 insertions(+), 62 deletions(-)
+ 2 files changed, 107 insertions(+), 62 deletions(-)
 
 diff --git a/src/ops/softmax_attention/dense/packed/volta_wmma.cuh b/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
-index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516c3507a34 100644
+index 288a84222dd53f675aa30299eee742f45715c88a..35d04e13cedb5922bfd1dcd2eec124085ae6c401 100644
 --- a/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
 +++ b/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
 @@ -1,27 +1,31 @@
@@ -75,7 +75,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
  #include <math_constants.h>
  #include <mma.h>
  
-@@ -39,22 +43,23 @@ inline constexpr int kVoltaPackedDk      = 80; // 72 padded to the WMMA k/n step
+@@ -39,22 +43,22 @@ inline constexpr int kVoltaPackedDk      = 80; // 72 padded to the WMMA k/n step
  inline constexpr int kVoltaPackedLdh     = 88; // half row stride of Q/K/V tiles (multiple of 8)
  inline constexpr int kVoltaPackedLds     = 84; // float row stride of the score / output tile
  inline constexpr int kVoltaPackedLdp     = 72; // half row stride of P (64 keys + pad)
@@ -85,8 +85,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
 -    kVoltaPackedBr * kVoltaPackedLds * 4 +           // Q (half) / scores / P / output (aliased)
 -    kVoltaPackedBr * 4;                              // row maxima
 +    2 * kVoltaPackedBc * kVoltaPackedLdh * 2 + // K, V (half)
-+    kVoltaPackedBr * kVoltaPackedLds * 4 +     // Q (half) / scores / P / output (aliased)
-+    kVoltaPackedBr * 4;                           // row maxima
++    kVoltaPackedBr * kVoltaPackedLds * 4;      // Q (half) / scores / P / output (aliased); row maxima in registers
  
  static_assert(kVoltaPackedBr == kPackedAttentionBr, "tile list is built with kPackedAttentionBr");
  static_assert(kVoltaPackedBr * kVoltaPackedLdh * 2 <= kVoltaPackedBr * kVoltaPackedLds * 4);
@@ -107,7 +106,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
      constexpr int Vecs = kVoltaPackedLdh / 8; // 11 vectors of 8 per row, 9 of them real
      for (int chunk = static_cast<int>(threadIdx.x); chunk < kVoltaPackedBc * Vecs;
           chunk += kVoltaPackedThreads) {
-@@ -78,7 +83,8 @@ __device__ __forceinline__ void volta_packed_stage(__half* dst, const __nv_bfloa
+@@ -78,7 +82,8 @@ __device__ __forceinline__ void volta_packed_stage(__half* dst, const __nv_bfloa
      }
  }
  
@@ -117,7 +116,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
      const __nv_bfloat16* __restrict__ q, const __nv_bfloat16* __restrict__ k,
      const __nv_bfloat16* __restrict__ v, const PackedAttentionTile* __restrict__ tiles,
      std::int32_t tokens, std::int32_t uniform_segment_length, __nv_bfloat16* __restrict__ out,
-@@ -90,7 +96,7 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
+@@ -90,7 +95,7 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
      constexpr int Br = kVoltaPackedBr, Bc = kVoltaPackedBc, D = kVoltaPackedHeadDim;
      constexpr int Ldh = kVoltaPackedLdh, Lds = kVoltaPackedLds, Ldp = kVoltaPackedLdp;
      constexpr int Ks = kVoltaPackedDk / 16; // 5 k-steps of QK^T, 5 n-tiles of PV
@@ -126,7 +125,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
      constexpr float ScaleLog2E = 0.11785113019775792073f * 1.4426950408889634074f; // 72^-0.5
  
      PackedAttentionTile tile;
-@@ -111,17 +117,16 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
+@@ -111,17 +116,16 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
      const int lane = static_cast<int>(threadIdx.x) & 31;
  
      extern __shared__ __align__(16) unsigned char volta_packed_smem[];
@@ -150,7 +149,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
      __syncthreads();
      wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> qf[Ks];
  #pragma unroll
-@@ -131,11 +136,11 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
+@@ -131,11 +135,11 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
      __syncthreads();
  
      // Each lane owns half a row of the warp's 16 x 64 score block: row r, columns c0..c0+31.
@@ -165,7 +164,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
  #pragma unroll
          for (int nt = 0; nt < Nt; ++nt) {
              wmma::fragment<wmma::accumulator, 16, 16, 16, float> sf;
-@@ -149,45 +154,56 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
+@@ -149,45 +153,56 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
              wmma::store_matrix_sync(s_warp + nt * 16, sf, Lds, wmma::mem_row_major);
          }
          __syncwarp();
@@ -245,7 +244,7 @@ index 288a84222dd53f675aa30299eee742f45715c88a..3ec7f5bcfac095117da17257de7f5516
  #pragma unroll
          for (int c = 0; c < 32; c += 2) {
              *reinterpret_cast<__half2*>(&p_warp[r * Ldp + c0 + c]) = __floats2half2_rn(p[c], p[c + 1]);
-@@ -226,7 +242,6 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
+@@ -226,7 +241,6 @@ __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wm
                  s_warp[r * Lds + d0 + d] * inv_l, s_warp[r * Lds + d0 + d + 1] * inv_l);
          }
      }

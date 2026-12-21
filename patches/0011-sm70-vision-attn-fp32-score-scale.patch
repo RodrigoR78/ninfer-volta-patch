@@ -1,28 +1,42 @@
-From 6c548c0b8a897b80f70f42a726f3738767039f7d Mon Sep 17 00:00:00 2001
+From 37a9cd4897aaa6b756733b3c367e3650d791dae8 Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 17:00:51 +0000
 Subject: [PATCH 11/11] vision: stage Q unscaled, scale FP32 scores
  (large-logit FP16 rounding fix)
 
 ---
- .../dense/packed/volta_wmma.cuh               |  4 +-
+ .../dense/packed/volta_wmma.cuh               | 10 ++--
  .../softmax_attention/plain_and_packed.cpp    | 51 ++++++++++++++++++-
- 2 files changed, 52 insertions(+), 3 deletions(-)
+ 2 files changed, 55 insertions(+), 6 deletions(-)
 
 diff --git a/src/ops/softmax_attention/dense/packed/volta_wmma.cuh b/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
-index 182b07cb3b6049645e9bec93c4eb312c1d938bd3..8fcfd9647a524a48aad1ec5cc6a073f51ce0661a 100644
+index d7d77b7aa81e237cad578f301b66b5a61e29d460..1fa4c57d2bb983090d60dd5b330fd0a5daf5a91d 100644
 --- a/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
 +++ b/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
-@@ -168,7 +168,7 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
+@@ -16,8 +16,8 @@
+ // them by 2^(m_old - m_new) and reloads them; after the first key block that is rare. (Until
+ // 2026-12-13 this was two passes, pass 1 for exact maxima: one extra K staging and QK^T per block.)
+ //
+-// Numerics: Q is pre-multiplied by scale*log2(e) before the FP16 rounding, K/V are rounded
+-// BF16->FP16 (exact for in-range BF16 values), P is FP16 in (0, 2^8], all products accumulate in FP32.
++// Numerics: Q, K and V are rounded BF16->FP16 unscaled (exact for in-range BF16 values), scale*log2(e)
++// is applied to the FP32 scores, P is FP16 in (0, 2^8], all products accumulate in FP32.
+ // Output is BF16 [token][head][72], same as the generic kernel. Requires 16-byte aligned Q/K/V rows
+ // (the caller falls back to the generic kernel otherwise). NINFER_VOLTA_PACKED_ATTN=0 disables it.
  
-     // Q -> fragments (pre-scaled by scale*log2e).
+@@ -165,9 +165,9 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
+     float* s_warp  = s_s + warp * 16 * Lds;
+     __half* p_warp = reinterpret_cast<__half*>(s_warp); // P overwrites the warp's own score rows
+ 
+-    // Q -> fragments (pre-scaled by scale*log2e).
++    // Q -> fragments (unscaled; scale*log2e is applied to the FP32 scores below).
      volta_packed_stage(q_s, q, tile.q0, tile.end, head, q_stride_d, q_stride_h, q_stride_t,
 -                          ScaleLog2E);
 +                          1.0f); // unscaled: BF16 -> FP16 is exact, scale*log2e is applied to the FP32 scores
      __syncthreads();
      wmma::fragment<wmma::matrix_a, 16, 16, 16, __half, wmma::row_major> qf[Ks];
  #pragma unroll
-@@ -222,7 +222,7 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
+@@ -221,7 +221,7 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
          float block_max = -CUDART_INF_F;
  #pragma unroll
          for (int c = 0; c < 32; ++c) {

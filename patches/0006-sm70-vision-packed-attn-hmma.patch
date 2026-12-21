@@ -1,4 +1,4 @@
-From c0995259a08c4ea291553ebf053abfe333903519 Mon Sep 17 00:00:00 2001
+From 3704ce4ded47f852199caddfc8aea1f1b13d961d Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Mon, 14 Dec 2026 23:21:05 +0000
 Subject: [PATCH 06/11] ops: Volta FP16-HMMA (WMMA) route for packed vision
