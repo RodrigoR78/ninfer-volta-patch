@@ -17,8 +17,11 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
   (incl. `kernel-bench.cu`, a standalone kernel timer that runs next to a loaded model).
   DEPLOYED 2026-12-21 10:16 EST (owner OK): E4 `/srv/llm/bin/ninfer-nvfp4-981e50da6` (engine fork PR #2, tag
   `prod-981e50da6`) on ninfer-all-qwen3.8-27b + ninfer-all-qwen4-35b-nvfp4; our main has 0012 since PR #3.
-  Rollback: config.yaml.bak-20261221-pre-981e50da6. Main engine (ninfer-volta dd67c4e5) has an older copy of this
-  kernel (pre-0011): port only if it pays off there (owner 12-21).
+  Rollback: config.yaml.bak-20261221-pre-981e50da6. Main engine also ported (owner 12-21):
+  `ninfer-volta-qwen4-35b` on `/srv/llm/bin/ninfer-volta-f4e8f150` since 11:25 AM EST (RodrigoR78/ninfer-volta-v100
+  `ai01-vision` f4e8f150 = 0011 + 0012; cold images +3/+8/+12 % at 1024/1920/2560 px, left as is by owner;
+  rollback config.yaml.bak-20261221-pre-volta-f4e8f150). That engine is not deterministic run to run even at
+  temp 0 / top-k 1, so greedy parity there is checked against an old-vs-old repeat, not byte-identical.
   Work trees on ai01: `/srv/llm/src/ai01patches/p2fix` (clean 474a055c + 0001-0012, commit `22bda68c1`, bench/ variants),
   `/srv/llm/src/ai01patches/sbpr` (PR build tree, src at 9ce057871 + final kernel in the worktree).
 - Live on ai01 since 2026-12-20 07:04 EST: 27B + 35B nvfp4 llama-swap entries on `/srv/llm/bin/ninfer-nvfp4-3305c03c3`, built from
@@ -49,7 +52,8 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 | #1 | 2026-12-21 | ours | docs/pr-process | this process |
 | #2 | 2026-12-21 | ours | docs/handoff-p2fix | HANDOFF for 0012 (merged) |
 | #3 | 2026-12-21 | ours | feat/0012-prod (copy of rr/rebase-20261219-vision) | 0012 onto main, deployed (merged) |
-| #4 | 2026-12-21 | ours | docs/handoff-prod-0012 | this HANDOFF update |
+| #4 | 2026-12-21 | ours | docs/handoff-prod-0012 | HANDOFF: 0012 deployed (merged) |
+| #5 | 2026-12-21 | ours | docs/handoff-main-engine | HANDOFF: main engine ported too |
 
 ## Where things are
 - `README.md` benchmark tables; `CHANGELOG.md`; `AGENTS.md` build/qualification rules.
