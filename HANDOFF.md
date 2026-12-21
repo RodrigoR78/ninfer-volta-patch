@@ -15,7 +15,10 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
   BF16 > 65,504. Costs cold vision tower +3-9% vs 0011 (1,920 / 2,560 px: 1.73 -> 1.79 / 3.28 -> 3.58 s), all of it
   the tail pass; base path within 3%. Evidence: `results/sm70-rebase-20261219/` "Review follow-up 2" + `raw/p2fix/`
   (incl. `kernel-bench.cu`, a standalone kernel timer that runs next to a loaded model).
-  NOT deployed: ai01 prod (`3305c03c3`) still has 0011's kernel; bringing 0012 to prod = owner call.
+  DEPLOYED 2026-12-21 10:16 EST (owner OK): E4 `/srv/llm/bin/ninfer-nvfp4-981e50da6` (engine fork PR #2, tag
+  `prod-981e50da6`) on ninfer-all-qwen3.8-27b + ninfer-all-qwen4-35b-nvfp4; our main has 0012 since PR #3.
+  Rollback: config.yaml.bak-20261221-pre-981e50da6. Main engine (ninfer-volta dd67c4e5) has an older copy of this
+  kernel (pre-0011): port only if it pays off there (owner 12-21).
   Work trees on ai01: `/srv/llm/src/ai01patches/p2fix` (clean 474a055c + 0001-0012, commit `22bda68c1`, bench/ variants),
   `/srv/llm/src/ai01patches/sbpr` (PR build tree, src at 9ce057871 + final kernel in the worktree).
 - Live on ai01 since 2026-12-20 07:04 EST: 27B + 35B nvfp4 llama-swap entries on `/srv/llm/bin/ninfer-nvfp4-3305c03c3`, built from
@@ -44,6 +47,9 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 | s-bed #1 | 2026-12-11 | s-bed | rr/volta-improvements | merged (D1 + D8a) |
 | s-bed #6 | 2026-12-20 | s-bed | rr/rebase-20261219-vision | open (R1219 + vision 0006-0012); our main fast-forwarded to 9b7ca55 2026-12-21; 0012 (8b5ffc8) pushed 12-21, P2 threads answered |
 | #1 | 2026-12-21 | ours | docs/pr-process | this process |
+| #2 | 2026-12-21 | ours | docs/handoff-p2fix | HANDOFF for 0012 (merged) |
+| #3 | 2026-12-21 | ours | feat/0012-prod (copy of rr/rebase-20261219-vision) | 0012 onto main, deployed (merged) |
+| #4 | 2026-12-21 | ours | docs/handoff-prod-0012 | this HANDOFF update |
 
 ## Where things are
 - `README.md` benchmark tables; `CHANGELOG.md`; `AGENTS.md` build/qualification rules.
