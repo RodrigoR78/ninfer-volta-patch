@@ -18,6 +18,25 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
   (ecfa821, superseded by f041feb71). `rr/volta-improvements` deleted (PR #1 merged, its HANDOFF.md is on main).
 - `.pr-body-d1.md` is untracked on purpose, leave it.
 
+## PR process (since 2026-12-21, owner)
+- `main` = the patch series running on ai01. Protected on GitHub: PR only, no force-push, admins included
+  (jumper01 clone also has a `pre-push` hook). Merge commits only; branches auto-delete on merge.
+- Our own work: branch `feat|fix|perf|exp|docs/<topic>` from `main`, PR into our `main`.
+  PR body: Why / Change / Verification (ai01 qualification + evidence path) / Deploy-rollback.
+  Merge = promote, after owner OK; then tag `prod-<sha9>` if it changes what ai01 runs.
+- Contributions to s-bed: branch `rr/<topic>` from `upstream/main` (NOT our main - it carries HANDOFF.md),
+  PR to s-bed/ninfer-volta-patch, then a follow-up PR into our `main`.
+- Rebased series (new upstream base) don't descend from `main`: run `git merge -s ours main` on the branch
+  before the PR.
+- Engine fork process + full rules: RodrigoR78/ninfer-all-v100 `v100-port/PR-PROCESS.md`.
+
+### PR log
+| PR | Date | Repo | Branch | Result |
+|---|---|---|---|---|
+| s-bed #1 | 2026-12-11 | s-bed | rr/volta-improvements | merged (D1 + D8a) |
+| s-bed #6 | 2026-12-20 | s-bed | rr/rebase-20261219-vision | open (R1219 + vision 0006-0011); our main fast-forwarded to it 2026-12-21 |
+| #1 | 2026-12-21 | ours | docs/pr-process | this process |
+
 ## Where things are
 - `README.md` benchmark tables; `CHANGELOG.md`; `AGENTS.md` build/qualification rules.
 - `TODO.md` = speed-parity roadmap (D1, D2, P1, ... items; read section 0 session rules first).
