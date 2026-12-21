@@ -10,7 +10,7 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 ## Status (2026-12-21)
 - `main` = R1219 series (fast-forwarded 2026-12-21 from `rr/rebase-20261219-vision` @9b7ca55): s-bed 0001-0005 rebased onto
   upstream 2026-12-19.11 (`474a055c`) + our SM70 vision attention 0006-0011 (= old `patches-ai01/0101-0106`).
-- 2026-12-21: PR #6 head = `8b5ffc8` = main + `0012-sm70-vision-attn-tail-and-range` (fixes the two Codex P2s, folded
+- 2026-12-21: PR #6 head = `0addd89` (s-bed delta review of 8b5ffc8: no bugs, 2 P3 nits fixed in 0addd89, comment + README only) = main + `0012-sm70-vision-attn-tail-and-range` (fixes the two Codex P2s, folded
   into #6 so s-bed reviews one PR; threads answered). Exact tail via a tensor-core correction pass + safe-mode replay for
   BF16 > 65,504. Costs cold vision tower +3-9% vs 0011 (1,920 / 2,560 px: 1.73 -> 1.79 / 3.28 -> 3.58 s), all of it
   the tail pass; base path within 3%. Evidence: `results/sm70-rebase-20261219/` "Review follow-up 2" + `raw/p2fix/`
@@ -48,7 +48,7 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 | PR | Date | Repo | Branch | Result |
 |---|---|---|---|---|
 | s-bed #1 | 2026-12-11 | s-bed | rr/volta-improvements | merged (D1 + D8a) |
-| s-bed #6 | 2026-12-20 | s-bed | rr/rebase-20261219-vision | open (R1219 + vision 0006-0012); our main fast-forwarded to 9b7ca55 2026-12-21; 0012 (8b5ffc8) pushed 12-21, P2 threads answered |
+| s-bed #6 | 2026-12-20 | s-bed | rr/rebase-20261219-vision | open (R1219 + vision 0006-0012); our main fast-forwarded to 9b7ca55 2026-12-21; 0012 (8b5ffc8; P3 nits 0addd89) pushed 12-21, P2 threads answered |
 | #1 | 2026-12-21 | ours | docs/pr-process | this process |
 | #2 | 2026-12-21 | ours | docs/handoff-p2fix | HANDOFF for 0012 (merged) |
 | #3 | 2026-12-21 | ours | feat/0012-prod (copy of rr/rebase-20261219-vision) | 0012 onto main, deployed (merged) |
