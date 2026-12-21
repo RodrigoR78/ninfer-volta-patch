@@ -9,7 +9,15 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 
 ## Status (2026-12-21)
 - `main` = R1219 series (fast-forwarded 2026-12-21 from `rr/rebase-20261219-vision` @9b7ca55): s-bed 0001-0005 rebased onto
-  upstream 2026-12-19.11 (`474a055c`) + our SM70 vision attention 0006-0011 (= old `patches-ai01/0101-0106`). Same content as s-bed PR #6.
+  upstream 2026-12-19.11 (`474a055c`) + our SM70 vision attention 0006-0011 (= old `patches-ai01/0101-0106`).
+- 2026-12-21: PR #6 head = `8b5ffc8` = main + `0012-sm70-vision-attn-tail-and-range` (fixes the two Codex P2s, folded
+  into #6 so s-bed reviews one PR; threads answered). Exact tail via a tensor-core correction pass + safe-mode replay for
+  BF16 > 65,504. Costs cold vision tower +3-9% vs 0011 (1,920 / 2,560 px: 1.73 -> 1.79 / 3.28 -> 3.58 s), all of it
+  the tail pass; base path within 3%. Evidence: `results/sm70-rebase-20261219/` "Review follow-up 2" + `raw/p2fix/`
+  (incl. `kernel-bench.cu`, a standalone kernel timer that runs next to a loaded model).
+  NOT deployed: ai01 prod (`3305c03c3`) still has 0011's kernel; bringing 0012 to prod = owner call.
+  Work trees on ai01: `/srv/llm/src/ai01patches/p2fix` (clean 474a055c + 0001-0012, commit `22bda68c1`, bench/ variants),
+  `/srv/llm/src/ai01patches/sbpr` (PR build tree, src at 9ce057871 + final kernel in the worktree).
 - Live on ai01 since 2026-12-20 07:04 EST: 27B + 35B nvfp4 llama-swap entries on `/srv/llm/bin/ninfer-nvfp4-3305c03c3`, built from
   ninfer-all tree `/srv/llm/src/ai01patches/rebase-20261219/src` branch `ai01/rebase-20261219` (also on GitHub
   `RodrigoR78/ninfer-all-v100`, same branch, tag `prod-3305c03c3`).
@@ -34,7 +42,7 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 | PR | Date | Repo | Branch | Result |
 |---|---|---|---|---|
 | s-bed #1 | 2026-12-11 | s-bed | rr/volta-improvements | merged (D1 + D8a) |
-| s-bed #6 | 2026-12-20 | s-bed | rr/rebase-20261219-vision | open (R1219 + vision 0006-0011); our main fast-forwarded to it 2026-12-21 |
+| s-bed #6 | 2026-12-20 | s-bed | rr/rebase-20261219-vision | open (R1219 + vision 0006-0012); our main fast-forwarded to 9b7ca55 2026-12-21; 0012 (8b5ffc8) pushed 12-21, P2 threads answered |
 | #1 | 2026-12-21 | ours | docs/pr-process | this process |
 
 ## Where things are
@@ -44,5 +52,6 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 - Related: `../ninfer-v100-port/VOLTA-PATCH-COMPARISON-2026-12-10.md`.
 
 ## Next steps
+- s-bed PR #6: wait for s-bed's review of 0012 (no nudging). After merge: follow-up PR into our main, delete the branch.
 - Only if resumed: one TODO.md item per session (gap vs donor: 35B prefill 2,989 vs 3,308 tok/s at 32K).
 - Next PR candidates: NVFP4 group 0201-0212 (ask s-bed about scope), context store to upstream ninfer-all.
