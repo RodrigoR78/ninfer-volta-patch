@@ -53,6 +53,7 @@ git -C .work/verified am "$repo/patches/0008-sm70-vision-attn-kv-prefetch.patch"
 git -C .work/verified am "$repo/patches/0009-sm70-bf16-wide-route-odd-k.patch"
 git -C .work/verified am "$repo/patches/0010-tests-softmax-plain-packed-only.patch"
 git -C .work/verified am "$repo/patches/0011-sm70-vision-attn-fp32-score-scale.patch"
+git -C .work/verified am "$repo/patches/0012-sm70-vision-attn-tail-and-range.patch"
 export MEDIA_DIR="$repo/.work/media"
 export CUDA_ROOT=/usr/local/cuda-12.9
 .work/baseline-src/scripts/fetch-media-sources.sh "$MEDIA_DIR"
@@ -282,6 +283,6 @@ git -C .work/verified format-patch -1 --stdout --full-index --base="$new_base" \
 
 `patches/0002-sm70-swa-hmma.patch` (D1), `0003-sm70-q4-topk-paired.patch`
 (D8a), `0004-sm70-qsa-block-union.patch` (P1), and `0005-sm70-q6k-moe-prefill.patch`
-(P2) apply on top of 0001 in that order, followed by `0006`–`0011` (R1219: SM70 vision attention,
-the BF16 odd-K wide route and the large-logit score-scale fix; `0010` is test-only). Regenerate them from their own commits
+(P2) apply on top of 0001 in that order, followed by `0006`–`0012` (R1219: SM70 vision attention,
+the BF16 odd-K wide route, the large-logit score-scale fix and the softmax-tail / BF16-range fix; `0010` is test-only). Regenerate them from their own commits
 after refreshing 0001, or fold them into 0001 for the next mail-patch version.

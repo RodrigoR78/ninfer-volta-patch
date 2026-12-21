@@ -91,6 +91,7 @@ git -C .work/ninfer-all am "$patch_repo/patches/0008-sm70-vision-attn-kv-prefetc
 git -C .work/ninfer-all am "$patch_repo/patches/0009-sm70-bf16-wide-route-odd-k.patch"
 git -C .work/ninfer-all am "$patch_repo/patches/0010-tests-softmax-plain-packed-only.patch"
 git -C .work/ninfer-all am "$patch_repo/patches/0011-sm70-vision-attn-fp32-score-scale.patch"
+git -C .work/ninfer-all am "$patch_repo/patches/0012-sm70-vision-attn-tail-and-range.patch"
 
 git clone https://github.com/drcain1/ninfer-volta.git .work/ninfer-volta
 git -C .work/ninfer-volta checkout --detach ccad49ba1236aeff0fc82e5d806bde1aa9250775
