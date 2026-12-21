@@ -13,8 +13,9 @@ Upstream repo is s-bed's; our private copy = RodrigoR78/ninfer-volta-patch (`ori
 - Live on ai01 since 2026-12-20 07:04 EST: 27B + 35B nvfp4 llama-swap entries on `/srv/llm/bin/ninfer-nvfp4-3305c03c3`, built from
   ninfer-all tree `/srv/llm/src/ai01patches/rebase-20261219/src` branch `ai01/rebase-20261219` (also on GitHub
   `RodrigoR78/ninfer-all-v100`, same branch, tag `prod-3305c03c3`).
-- Older branches are superseded, kept for history: `ai01/patches` (pre-rebase series), `rr/volta-improvements` (PR #1).
-  Local-only `rr/d1-fix-ours-unpushed` (ecfa821) = superseded by f041feb71 (merged D1 fix); do not merge.
+- Branches (cleaned 2026-12-21): only `main` + `rr/rebase-20261219-vision` (head of open s-bed PR #6: delete it once
+  PR #6 merges). Old work is in tags: `archive/ai01-patches` (pre-rebase series, was `ai01/patches`), `archive/d1-fix-ours`
+  (ecfa821, superseded by f041feb71). `rr/volta-improvements` deleted (PR #1 merged, its HANDOFF.md is on main).
 - `.pr-body-d1.md` is untracked on purpose, leave it.
 
 ## Where things are
