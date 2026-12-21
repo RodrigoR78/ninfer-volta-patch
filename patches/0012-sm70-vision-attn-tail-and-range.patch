@@ -1,4 +1,4 @@
-From 22bda68c172a134709ea25eeb06327d083b159e7 Mon Sep 17 00:00:00 2001
+From 3a2ef6c6765b579376ab6c23364b6322c7be631e Mon Sep 17 00:00:00 2001
 From: RodrigoR78 <RodrigoR78@users.noreply.github.com>
 Date: Mon, 21 Dec 2026 13:23:36 +0000
 Subject: [PATCH 12/12] vision: keep the softmax tail and out-of-range BF16 on
@@ -35,12 +35,12 @@ second key block at 18.4 log2 units) and WideRange (Q = K = 0 with
 V = 131072; Q/K scaled 2^+-17; V rising x2^17/x1/x2^20/x2^3 per block).
 All four fail on 0011 and pass here.
 ---
- .../dense/packed/volta_wmma.cuh               | 366 +++++++++++++-----
+ .../dense/packed/volta_wmma.cuh               | 368 +++++++++++++-----
  .../softmax_attention/plain_and_packed.cpp    |  66 +++-
- 2 files changed, 341 insertions(+), 91 deletions(-)
+ 2 files changed, 343 insertions(+), 91 deletions(-)
 
 diff --git a/src/ops/softmax_attention/dense/packed/volta_wmma.cuh b/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
-index 1fa4c57d2..3790036a1 100644
+index 1fa4c57d2..63cf3e5cc 100644
 --- a/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
 +++ b/src/ops/softmax_attention/dense/packed/volta_wmma.cuh
 @@ -17,7 +17,20 @@
@@ -83,7 +83,7 @@ index 1fa4c57d2..3790036a1 100644
  inline constexpr int kVoltaPackedSmemBytes =
      2 * kVoltaPackedBc * kVoltaPackedLdh * 2 + // K, V (half)
      kVoltaPackedBr * kVoltaPackedLds * 4;      // Q (half) / scores / P / output (aliased); row maxima in registers
-@@ -53,12 +75,30 @@ static_assert(kVoltaPackedBr * kVoltaPackedLdh * 2 <= kVoltaPackedBr * kVoltaPac
+@@ -53,12 +75,32 @@ static_assert(kVoltaPackedBr * kVoltaPackedLdh * 2 <= kVoltaPackedBr * kVoltaPac
  static_assert(16 * kVoltaPackedLdp * 2 <= 16 * kVoltaPackedLds * 4);
  static_assert(kVoltaPackedSmemBytes <= 48 * 1024);
  
@@ -96,7 +96,9 @@ index 1fa4c57d2..3790036a1 100644
 +    return __int_as_float((min(max(e, -126), 127) + 127) << 23);
 +}
 +
-+// Smallest e >= 0 with m * 2^-e <= 65504 (m finite, so e <= 113).
++// An e >= 0 with m * 2^-e <= 65504 (m finite, so e <= 113): the smallest one, or one more when
++// m / 65504 is an exact power of two (frexpf puts 2^k at f = 0.5). That over-scales by 2x, which
++// costs one bit of headroom on the rare safe-mode path and nothing else.
 +__device__ __forceinline__ int volta_packed_range_exp(float m) {
 +    if (!(m > kVoltaPackedHalfMax)) { return 0; }
 +    int e;
@@ -116,7 +118,7 @@ index 1fa4c57d2..3790036a1 100644
      constexpr int Vecs = kVoltaPackedLdh / 8; // 11 vectors of 8 per row, 9 of them real
      for (int chunk = static_cast<int>(threadIdx.x); chunk < kVoltaPackedBc * Vecs;
           chunk += kVoltaPackedThreads) {
-@@ -72,13 +112,20 @@ __device__ __forceinline__ void volta_packed_stage(__half* dst, const __nv_bfloa
+@@ -72,13 +114,20 @@ __device__ __forceinline__ void volta_packed_stage(__half* dst, const __nv_bfloa
  #pragma unroll
              for (int i = 0; i < 4; ++i) {
                  const float2 f = __bfloat1622float2(b[i]);
@@ -139,7 +141,7 @@ index 1fa4c57d2..3790036a1 100644
      }
  }
  
-@@ -124,6 +171,48 @@ __device__ __forceinline__ void volta_packed_store(__half* dst,
+@@ -124,6 +173,48 @@ __device__ __forceinline__ void volta_packed_store(__half* dst,
      }
  }
  
@@ -188,7 +190,7 @@ index 1fa4c57d2..3790036a1 100644
  // static: this header is included by launch.cu and v100/uniform.cu; each gets its own copy.
  static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_volta_wmma_kernel(
      const __nv_bfloat16* __restrict__ q, const __nv_bfloat16* __restrict__ k,
-@@ -165,21 +254,14 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
+@@ -165,21 +256,14 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
      float* s_warp  = s_s + warp * 16 * Lds;
      __half* p_warp = reinterpret_cast<__half*>(s_warp); // P overwrites the warp's own score rows
  
@@ -214,7 +216,7 @@ index 1fa4c57d2..3790036a1 100644
  
      auto scores = [&]() {
  #pragma unroll
-@@ -197,98 +279,204 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
+@@ -197,98 +281,204 @@ static __launch_bounds__(kVoltaPackedThreads) __global__ void packed_attention_v
          __syncwarp();
      };
  

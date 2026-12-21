@@ -134,7 +134,7 @@ Patched copy (512 tokens, every draft accepted): 35B 338 / 336 / 332 tok/s and 2
 
 ## Review follow-up 2: probability tail and BF16 range (`0012`)
 
-`0012` (tree `6102d16e5`, all twelve patches apply with `git am` on `474a055c`) keeps the two FP16 staging limits
+`0012` (tree `ea17cf337`, all twelve patches apply with `git am` on `474a055c`; `6102d16e5` before the comment-only review fix, same code) keeps the two FP16 staging limits
 from the automated review out of the results:
 
 - **Probability tail.** P is staged times 2^7 (at most 2^15), so every P ≥ 2^-23 of the row offset keeps at least
@@ -172,7 +172,7 @@ Same server and images as above, `0011` and `0012` built from the same tree and 
 | 1920 | 1.73 / 0.78 | 1.79 / 0.78 | 1.72 / 0.78 |
 | 2560 | 3.28 / 1.24 | 3.58 / 1.25 | 3.36 / 1.24 |
 
-The cold vision tower costs 3–9% more than `0011` (still 2.6–3.3× faster than stock), nearly all of it the tail
+The cold vision tower costs 0.5–9% more than `0011` (+0.5 / +3 / +9% at 1024 / 1920 / 2560 px; still 2.6–3.3× faster than stock), nearly all of it the tail
 pass: real vision activations hold P below 2^-23 of the offset in many blocks. Greedy parity with stock is still
 byte-identical and the 2,560 px log-reading check is correct.
 
