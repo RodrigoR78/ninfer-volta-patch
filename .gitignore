@@ -1,3 +1,6 @@
 .work/
 __pycache__/
 runtime/
+# Local handoff/index docs (Claude + Hermes, on the NAS only)
+/HANDOFF.md
+/INDEX.md
